@@ -1,0 +1,16 @@
+name = "archipics-ai-gateway"
+main = "api/index.js"
+compatibility_date = "2025-02-01"
+
+[[kv_namespaces]]
+binding = "FLOW_KV"
+id = "REPLACE_WITH_YOUR_KV_NAMESPACE_ID"
+
+[triggers]
+crons = ["*/2 * * * *"]
+
+[vars]
+# Comma-separated allowed frontend origins (e.g. https://app.archipics.vn,http://localhost:3000)
+ALLOWED_ORIGINS = ""
+# Optional extra allowed hosts for /proxy-download & persist_asset
+PROXY_ALLOWED_HOSTS = ""

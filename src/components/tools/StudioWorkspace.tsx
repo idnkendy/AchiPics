@@ -69,17 +69,17 @@ export const OptionSelector: React.FC<OptionSelectorProps> = ({
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className="w-full rounded-lg border px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer bg-[#FFFFFF] dark:bg-[#111B2D] border-[#E2D9C8] dark:border-[#24304A] hover:border-[#D9C9A3]"
+        className="w-full rounded-lg border px-3 py-2 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer bg-[#FFFFFF] dark:bg-[#12161F] border-[#D8DEE8] dark:border-[#293244] hover:border-[#C2AC84]"
       >
         <div className="min-w-0 flex-1">
-          <span className="block text-[10px] font-medium text-[#57657E] dark:text-[#9AA3B5] truncate">
+          <span className="block text-[10px] font-medium text-[#556074] dark:text-[#94A0B4] truncate">
             {label}
           </span>
-          <span className="block text-xs font-semibold text-[#121D30] dark:text-[#F1ECE2] truncate mt-0.5">
+          <span className="block text-xs font-semibold text-[#1A2230] dark:text-[#E6E8EE] truncate mt-0.5">
             {currentOption?.label || value}
           </span>
         </div>
-        <span className="w-6 h-6 rounded-full bg-[#F0EAE0] dark:bg-[#16213A] border border-[#E2D9C8] dark:border-[#24304A] flex items-center justify-center shrink-0 text-[#57657E] dark:text-[#9AA3B5]">
+        <span className="w-6 h-6 rounded-full bg-[#F4F5F7] dark:bg-[#1D2332] border border-[#E5E9F0] dark:border-[#293244] flex items-center justify-center shrink-0 text-[#556074] dark:text-[#94A0B4]">
           <span
             className={`material-symbols-outlined text-[15px] transition-transform duration-150 ${
               isOpen ? 'rotate-180' : ''
@@ -91,7 +91,7 @@ export const OptionSelector: React.FC<OptionSelectorProps> = ({
       </button>
 
       {isOpen && (
-        <div className="absolute left-0 right-0 mt-1.5 rounded-2xl shadow-2xl border p-1.5 z-40 max-h-56 overflow-y-auto bg-[#FFFFFF] dark:bg-[#121D30] border-[#E2D9C8] dark:border-[#24304A]">
+        <div className="absolute left-0 right-0 mt-1.5 rounded-2xl shadow-2xl border p-1.5 z-40 max-h-56 overflow-y-auto bg-[#FFFFFF] dark:bg-[#181D29] border-[#D8DEE8] dark:border-[#293244]">
           {options.map((opt) => {
             const isSelected = opt.value === value;
             return (
@@ -104,13 +104,13 @@ export const OptionSelector: React.FC<OptionSelectorProps> = ({
                 }}
                 className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs text-left transition-colors cursor-pointer ${
                   isSelected
-                    ? 'bg-[#D9C9A3]/20 text-[#8E733D] dark:text-[#D9C9A3] font-semibold'
-                    : 'text-[#121D30] dark:text-[#F1ECE2] hover:bg-[#F0EAE0] dark:hover:bg-[#1C2944]'
+                    ? 'bg-[#ECEEF2] dark:bg-[#273044] text-[#7E6439] dark:text-[#DFCCA6] font-semibold'
+                    : 'text-[#1A2230] dark:text-[#E6E8EE] hover:bg-[#F4F5F7] dark:hover:bg-[#1D2332]'
                 }`}
               >
                 <span className="truncate">{opt.label}</span>
                 {isSelected && (
-                  <span className="material-symbols-outlined text-[16px] text-[#8E733D] dark:text-[#D9C9A3] shrink-0">
+                  <span className="material-symbols-outlined text-[16px] text-[#7E6439] dark:text-[#DFCCA6] shrink-0">
                     check_circle
                   </span>
                 )}
@@ -409,13 +409,13 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
     return (
       <div className="py-10 px-4 sm:px-6 lg:px-8 max-w-[1440px] mx-auto w-full">
         <div className="text-center max-w-2xl mx-auto mb-10">
-          <p className="text-xs font-bold uppercase tracking-[3px] text-[#8E733D] dark:text-[#DDCDA8] mb-2">
+          <p className="text-xs font-bold uppercase tracking-[3px] text-[#7E6439] dark:text-[#DFCCA6] mb-2">
             {studioEyebrow}
           </p>
-          <h2 className="text-3xl sm:text-4xl font-extrabold text-[#121D30] dark:text-[#F1ECE2] tracking-tight">
+          <h2 className="text-3xl sm:text-4xl font-extrabold text-[#1A2230] dark:text-[#E6E8EE] tracking-tight">
             {dashboardTitle}
           </h2>
-          <p className="text-sm text-[#57657E] dark:text-[#9AA3B5] mt-2.5 leading-relaxed">
+          <p className="text-sm text-[#556074] dark:text-[#94A0B4] mt-2.5 leading-relaxed">
             {dashboardSubtitle}
           </p>
         </div>
@@ -426,7 +426,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
               key={card.id}
               type="button"
               onClick={() => setSelectedMode(card.id)}
-              className="group relative h-80 md:h-88 rounded-3xl overflow-hidden border border-[#E2D9C8] dark:border-[#24304A] hover:border-[#D9C9A3] text-left cursor-pointer shadow-lg transition-all duration-300 hover:-translate-y-1"
+              className="group relative h-80 md:h-88 rounded-3xl overflow-hidden border border-[#D8DEE8] dark:border-[#293244] hover:border-[#C2AC84] text-left cursor-pointer shadow-md transition-all duration-300 hover:-translate-y-1"
             >
               <img
                 src={card.image}
@@ -434,10 +434,10 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                 className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                 referrerPolicy="no-referrer"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/45 to-black/15" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0D1118]/95 via-[#0D1118]/45 to-[#0D1118]/15" />
 
               <div className="absolute inset-x-0 bottom-0 p-6 flex flex-col gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-white/15 backdrop-blur-md border border-white/25 flex items-center justify-center text-white shadow-sm">
+                <div className="w-11 h-11 rounded-2xl bg-white/15 backdrop-blur-md border border-white/25 flex items-center justify-center text-white shadow-xs">
                   <span className="material-symbols-outlined text-[22px]">{card.icon}</span>
                 </div>
 
@@ -448,7 +448,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                   </p>
                 </div>
 
-                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#D9C9A3] group-hover:gap-2.5 transition-all pt-1">
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#DFCCA6] group-hover:gap-2.5 transition-all pt-1">
                   <span>Bắt đầu ngay</span>
                   <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
                 </div>
@@ -475,11 +475,11 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
   // 2. Split Workspace (Layout 2 Independent Fixed-Height Cards)
   return (
     <div className="max-w-[1920px] mx-auto w-full flex flex-col lg:flex-row gap-6 lg:gap-8 px-4 pt-6 pb-6">
-      {/* LEFT COLUMN (Sidebar with internal scroll + Sticky Footer CTA) */}
-      <aside className="w-full lg:w-[40%] lg:sticky lg:top-[128px] lg:h-[calc(100vh-152px)] rounded-2xl border shadow-sm bg-[#FFFFFF] dark:bg-[#121D30] border-[#E2D9C8] dark:border-[#24304A] flex flex-col overflow-hidden">
+      {/* LEFT COLUMN */}
+      <aside className="w-full lg:w-[40%] lg:sticky lg:top-[128px] lg:h-[calc(100vh-152px)] rounded-2xl border shadow-xs bg-[#FFFFFF] dark:bg-[#181D29] border-[#D8DEE8] dark:border-[#293244] flex flex-col overflow-hidden">
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
-          {/* Header Sidebar: Back pill + Highlighted Mode Switcher Card */}
+          {/* Header Sidebar */}
           <div className="space-y-3">
             <button
               type="button"
@@ -490,7 +490,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                   setSelectedMode(null);
                 }
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer bg-[#F0EAE0] dark:bg-[#16213A] hover:bg-[#E5DDCB] dark:hover:bg-[#1C2944] border-[#E2D9C8] dark:border-[#24304A] text-[#121D30] dark:text-[#F1ECE2]"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer bg-[#F4F5F7] dark:bg-[#1D2332] hover:bg-[#E6E9F0] dark:hover:bg-[#252C3D] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE]"
             >
               <span className="material-symbols-outlined text-[15px]">arrow_back</span>
               <span>Quay lại</span>
@@ -500,25 +500,25 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
               <button
                 type="button"
                 onClick={() => setIsModeDropdownOpen((prev) => !prev)}
-                className="w-full p-3 rounded-2xl bg-[#D9C9A3]/10 border border-[#D9C9A3]/30 hover:border-[#D9C9A3]/60 flex items-center justify-between gap-3 transition-colors cursor-pointer text-left"
+                className="w-full p-3 rounded-2xl bg-[#F8F9FB] dark:bg-[#1D2332] border border-[#D8DEE8] dark:border-[#293244] hover:border-[#C2AC84]/70 flex items-center justify-between gap-3 transition-colors cursor-pointer text-left"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#D9C9A3] to-[#EDE2C8] text-[#0E1726] flex items-center justify-center shrink-0 shadow-xs">
+                  <div className="w-10 h-10 rounded-xl bg-[#242D3E] dark:bg-[#273044] text-[#DFCCA6] border border-transparent dark:border-[#C2AC84]/30 flex items-center justify-center shrink-0">
                     <span className="material-symbols-outlined text-[20px]">
                       {activeModeMeta?.icon || 'auto_awesome'}
                     </span>
                   </div>
                   <div className="min-w-0">
-                    <span className="block text-[11px] font-medium text-[#8E733D] dark:text-[#DDCDA8]">
+                    <span className="block text-[11px] font-medium text-[#7E6439] dark:text-[#DFCCA6]">
                       Bấm để chuyển chế độ
                     </span>
-                    <span className="block text-sm font-bold text-[#121D30] dark:text-[#F1ECE2] truncate">
+                    <span className="block text-sm font-bold text-[#1A2230] dark:text-[#E6E8EE] truncate">
                       {activeModeMeta?.title}
                     </span>
                   </div>
                 </div>
                 <span
-                  className={`material-symbols-outlined text-[20px] text-[#8E733D] dark:text-[#DDCDA8] transition-transform ${
+                  className={`material-symbols-outlined text-[20px] text-[#556074] dark:text-[#94A0B4] transition-transform ${
                     isModeDropdownOpen ? 'rotate-180' : ''
                   }`}
                 >
@@ -527,7 +527,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
               </button>
 
               {isModeDropdownOpen && (
-                <div className="absolute left-0 right-0 mt-2 rounded-2xl shadow-2xl border p-1.5 z-40 max-h-72 overflow-y-auto bg-[#FFFFFF] dark:bg-[#121D30] border-[#E2D9C8] dark:border-[#24304A]">
+                <div className="absolute left-0 right-0 mt-2 rounded-2xl shadow-2xl border p-1.5 z-40 max-h-72 overflow-y-auto bg-[#FFFFFF] dark:bg-[#181D29] border-[#D8DEE8] dark:border-[#293244]">
                   {modes.map((card) => {
                     const isSelected = card.id === selectedMode;
                     return (
@@ -540,8 +540,8 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                         }}
                         className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-xs transition-colors cursor-pointer ${
                           isSelected
-                            ? 'bg-[#D9C9A3]/20 text-[#8E733D] dark:text-[#D9C9A3] font-bold'
-                            : 'text-[#121D30] dark:text-[#F1ECE2] hover:bg-[#F0EAE0] dark:hover:bg-[#1C2944]'
+                            ? 'bg-[#ECEEF2] dark:bg-[#273044] text-[#7E6439] dark:text-[#DFCCA6] font-bold'
+                            : 'text-[#1A2230] dark:text-[#E6E8EE] hover:bg-[#F4F5F7] dark:hover:bg-[#1D2332]'
                         }`}
                       >
                         <div className="flex items-center gap-2.5">
@@ -560,15 +560,15 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
           </div>
 
           {/* Step Card 1: Upload Image */}
-          <div className="rounded-2xl bg-[#F0EAE0]/60 dark:bg-black/20 p-4 border border-[#E2D9C8] dark:border-[#24304A]">
+          <div className="rounded-2xl bg-[#F8F9FB] dark:bg-[#151A25] p-4 border border-[#E5E9F0] dark:border-[#222938]">
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-xs font-bold text-[#121D30] dark:text-[#F1ECE2]">
+              <h3 className="text-xs font-bold text-[#1A2230] dark:text-[#E6E8EE]">
                 {uploadTitle || `1. ${t('uploadImage')}`}
               </h3>
               <button
                 type="button"
                 onClick={() => setIsSampleModalOpen(true)}
-                className="w-6 h-6 rounded-full border border-[#E2D9C8] dark:border-[#24304A] bg-[#FFFFFF] dark:bg-[#16213A] text-[#57657E] dark:text-[#9AA3B5] hover:text-[#121D30] dark:hover:text-[#F1ECE2] flex items-center justify-center transition-colors cursor-pointer"
+                className="w-6 h-6 rounded-full border border-[#D8DEE8] dark:border-[#293244] bg-[#FFFFFF] dark:bg-[#1D2332] text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE] flex items-center justify-center transition-colors cursor-pointer"
                 title="Chọn ảnh mẫu"
                 aria-label="Chọn ảnh mẫu"
               >
@@ -585,7 +585,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
             />
 
             {uploadedImage ? (
-              <div className="relative max-w-[240px] aspect-video rounded-2xl border-2 border-[#D9C9A3] overflow-hidden bg-[#111B2D] group">
+              <div className="relative max-w-[240px] aspect-video rounded-2xl border border-[#C2AC84] overflow-hidden bg-[#12161F] group">
                 <img
                   src={uploadedImage}
                   alt="Ảnh gốc"
@@ -595,7 +595,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                   <button
                     type="button"
                     onClick={() => sourceInputRef.current?.click()}
-                    className="px-2.5 py-1.5 rounded-lg bg-[#D9C9A3] text-[#0E1726] text-[11px] font-bold hover:bg-[#EDE2C8] cursor-pointer"
+                    className="px-2.5 py-1.5 rounded-lg bg-[#C2AC84] text-[#141821] text-[11px] font-bold hover:bg-[#CEBA95] cursor-pointer"
                   >
                     Thay đổi
                   </button>
@@ -612,15 +612,15 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
               <button
                 type="button"
                 onClick={() => sourceInputRef.current?.click()}
-                className="w-full flex flex-col items-center justify-center p-5 border-2 border-dashed border-[#D5C9B4] dark:border-[#2E3B58] hover:border-[#D9C9A3] rounded-xl bg-[#FFFFFF]/80 dark:bg-[#111B2D]/70 hover:bg-[#FFFFFF] dark:hover:bg-[#111B2D] transition-all cursor-pointer"
+                className="w-full flex flex-col items-center justify-center p-5 border border-dashed border-[#C7D0DE] dark:border-[#343F56] hover:border-[#C2AC84] rounded-xl bg-[#FFFFFF] dark:bg-[#12161F]/80 hover:bg-[#FFFFFF] dark:hover:bg-[#12161F] transition-colors cursor-pointer"
               >
-                <span className="material-symbols-outlined text-[28px] text-[#8E733D] dark:text-[#D9C9A3] mb-1.5">
+                <span className="material-symbols-outlined text-[28px] text-[#7E6439] dark:text-[#DFCCA6] mb-1.5">
                   cloud_upload
                 </span>
-                <p className="text-xs font-semibold text-[#121D30] dark:text-[#F1ECE2]">
+                <p className="text-xs font-semibold text-[#1A2230] dark:text-[#E6E8EE]">
                   {uploadDragText || t('dragDropText')}
                 </p>
-                <p className="text-[11px] text-[#8792A6] dark:text-[#646E84] mt-0.5">
+                <p className="text-[11px] text-[#7C8699] dark:text-[#6E7A91] mt-0.5">
                   {uploadFormatsText || t('supportFormats')}
                 </p>
               </button>
@@ -628,8 +628,8 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
           </div>
 
           {/* Step Card 2: Prompt Description */}
-          <div className="rounded-2xl bg-[#F0EAE0]/60 dark:bg-black/20 p-4 border border-[#E2D9C8] dark:border-[#24304A]">
-            <h3 className="text-xs font-bold text-[#121D30] dark:text-[#F1ECE2] mb-2.5">
+          <div className="rounded-2xl bg-[#F8F9FB] dark:bg-[#151A25] p-4 border border-[#E5E9F0] dark:border-[#222938]">
+            <h3 className="text-xs font-bold text-[#1A2230] dark:text-[#E6E8EE] mb-2.5">
               {promptTitle}
             </h3>
 
@@ -639,12 +639,12 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 placeholder={promptPlaceholder || t('promptPlaceholder')}
-                className="w-full p-3 pr-10 pb-9 text-xs leading-relaxed rounded-xl border bg-[#FFFFFF] dark:bg-[#111B2D] border-[#E2D9C8] dark:border-[#24304A] text-[#121D30] dark:text-[#F1ECE2] placeholder:text-[#8792A6] dark:placeholder:text-[#646E84] focus:outline-none focus:border-[#D9C9A3] resize-none"
+                className="w-full p-3 pr-10 pb-9 text-xs leading-relaxed rounded-xl border bg-[#FFFFFF] dark:bg-[#12161F] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE] placeholder:text-[#7C8699] dark:placeholder:text-[#6E7A91] focus:outline-none focus:border-[#C2AC84] resize-none"
               />
               <button
                 type="button"
                 onClick={() => setIsPromptModalOpen(true)}
-                className="absolute bottom-2.5 right-2.5 w-7 h-7 rounded-lg border border-[#E2D9C8] dark:border-[#24304A] bg-[#F0EAE0] dark:bg-[#16213A] text-[#57657E] dark:text-[#9AA3B5] hover:text-[#121D30] dark:hover:text-[#F1ECE2] flex items-center justify-center transition-colors cursor-pointer"
+                className="absolute bottom-2.5 right-2.5 w-7 h-7 rounded-lg border border-[#D8DEE8] dark:border-[#293244] bg-[#F4F5F7] dark:bg-[#1D2332] text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE] flex items-center justify-center transition-colors cursor-pointer"
                 title="Mở rộng khung soạn Prompt"
                 aria-label="Phóng to khung soạn Prompt"
               >
@@ -655,16 +655,16 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
             <button
               type="button"
               onClick={handleAutoPrompt}
-              className="w-full mt-2.5 py-2.5 px-4 bg-gray-800 hover:bg-gray-900 dark:bg-gray-700 dark:hover:bg-gray-600 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="w-full mt-2.5 py-2.5 px-4 bg-[#242D3E] hover:bg-[#1B2230] dark:bg-[#232B3D] dark:hover:bg-[#2C364D] text-[#F4F5F7] dark:text-[#E6E8EE] border border-transparent dark:border-[#323D54] rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
-              <span className="material-symbols-outlined text-[16px]">auto_fix_high</span>
+              <span className="material-symbols-outlined text-[16px] text-[#DFCCA6]">auto_fix_high</span>
               <span>{t('autoPromptBtn')}</span>
             </button>
           </div>
 
           {/* Step Card 3: Detailed Options */}
-          <div className="rounded-2xl bg-[#F0EAE0]/60 dark:bg-black/20 p-4 border border-[#E2D9C8] dark:border-[#24304A] space-y-3">
-            <h3 className="text-xs font-bold text-[#121D30] dark:text-[#F1ECE2]">
+          <div className="rounded-2xl bg-[#F8F9FB] dark:bg-[#151A25] p-4 border border-[#E5E9F0] dark:border-[#222938] space-y-3">
+            <h3 className="text-xs font-bold text-[#1A2230] dark:text-[#E6E8EE]">
               3. Tùy chọn chi tiết
             </h3>
 
@@ -689,14 +689,14 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
           </div>
 
           {/* Step Card 4: Output Configuration */}
-          <div className="rounded-2xl bg-[#F0EAE0]/60 dark:bg-black/20 p-4 border border-[#E2D9C8] dark:border-[#24304A] space-y-4">
-            <h3 className="text-xs font-bold text-[#121D30] dark:text-[#F1ECE2]">
+          <div className="rounded-2xl bg-[#F8F9FB] dark:bg-[#151A25] p-4 border border-[#E5E9F0] dark:border-[#222938] space-y-4">
+            <h3 className="text-xs font-bold text-[#1A2230] dark:text-[#E6E8EE]">
               Cấu hình đầu ra
             </h3>
 
             {/* Reference Images (max 5, locked on Standard) */}
             <div>
-              <label className="text-[11px] font-semibold text-[#57657E] dark:text-[#9AA3B5] block mb-2">
+              <label className="text-[11px] font-semibold text-[#556074] dark:text-[#94A0B4] block mb-2">
                 {t('referenceImages')}
               </label>
 
@@ -704,13 +704,13 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                 <button
                   type="button"
                   onClick={() => setResolution('1K')}
-                  className="w-full h-20 rounded-xl border border-dashed border-[#D5C9B4] dark:border-[#2E3B58] bg-[#FFFFFF]/70 dark:bg-[#111B2D]/70 hover:border-[#D9C9A3] px-4 flex items-center justify-center gap-3 text-left transition-colors cursor-pointer"
+                  className="w-full h-20 rounded-xl border border-dashed border-[#C7D0DE] dark:border-[#343F56] bg-[#FFFFFF] dark:bg-[#12161F]/80 hover:border-[#C2AC84] px-4 flex items-center justify-center gap-3 text-left transition-colors cursor-pointer"
                 >
-                  <span className="material-symbols-outlined text-[24px] text-amber-500 shrink-0">
+                  <span className="material-symbols-outlined text-[24px] text-[#9A7B46] dark:text-[#DFCCA6] shrink-0">
                     lock
                   </span>
-                  <div className="text-[11px] leading-snug text-[#57657E] dark:text-[#9AA3B5]">
-                    <span className="font-bold text-[#121D30] dark:text-[#F1ECE2] block">
+                  <div className="text-[11px] leading-snug text-[#556074] dark:text-[#94A0B4]">
+                    <span className="font-bold text-[#1A2230] dark:text-[#E6E8EE] block">
                       Ảnh tham chiếu đang khóa ở chế độ Standard
                     </span>
                     <span>Bấm để nâng lên 1K / 2K / 4K và mở khóa tối đa 5 ảnh</span>
@@ -721,13 +721,13 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                   {refImages.map((ref, idx) => (
                     <div
                       key={idx}
-                      className="relative aspect-square rounded-xl overflow-hidden border border-[#E2D9C8] dark:border-[#24304A] bg-[#111B2D] group"
+                      className="relative aspect-square rounded-xl overflow-hidden border border-[#D8DEE8] dark:border-[#293244] bg-[#12161F] group"
                     >
                       <img src={ref} alt={`Tham chiếu ${idx + 1}`} className="w-full h-full object-cover" />
                       <button
                         type="button"
                         onClick={() => setRefImages((prev) => prev.filter((_, i) => i !== idx))}
-                        className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/80 text-white hover:text-rose-400 flex items-center justify-center cursor-pointer"
+                        className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/75 text-white hover:text-rose-400 flex items-center justify-center cursor-pointer"
                       >
                         <span className="material-symbols-outlined text-[13px]">close</span>
                       </button>
@@ -735,7 +735,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                   ))}
 
                   {refImages.length < 5 && (
-                    <label className="aspect-square flex flex-col items-center justify-center border-2 border-dashed border-[#D5C9B4] dark:border-[#2E3B58] hover:border-[#D9C9A3] rounded-xl cursor-pointer bg-[#FFFFFF]/70 dark:bg-[#111B2D]/70 text-[#57657E] dark:text-[#9AA3B5] hover:text-[#121D30] dark:hover:text-[#F1ECE2] transition-colors">
+                    <label className="aspect-square flex flex-col items-center justify-center border border-dashed border-[#C7D0DE] dark:border-[#343F56] hover:border-[#C2AC84] rounded-xl cursor-pointer bg-[#FFFFFF] dark:bg-[#12161F]/80 text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE] transition-colors">
                       <span className="material-symbols-outlined text-[18px]">add</span>
                       <span className="text-[10px] font-semibold mt-0.5">Thêm</span>
                       <input
@@ -751,12 +751,12 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
               )}
             </div>
 
-            {/* AspectRatioSelector (5 horizontal segmented buttons) */}
+            {/* AspectRatioSelector */}
             <div>
-              <label className="text-[11px] font-semibold text-[#57657E] dark:text-[#9AA3B5] block mb-2">
+              <label className="text-[11px] font-semibold text-[#556074] dark:text-[#94A0B4] block mb-2">
                 {t('aspectRatioLabel')}
               </label>
-              <div className="rounded-xl p-1.5 bg-[#FFFFFF] dark:bg-[#111B2D] border border-[#E2D9C8] dark:border-[#24304A] grid grid-cols-5 gap-1">
+              <div className="rounded-xl p-1 bg-[#ECEEF2] dark:bg-[#12161F] border border-[#D8DEE8] dark:border-[#293244] grid grid-cols-5 gap-1">
                 {ASPECT_RATIOS.map((ratio) => {
                   const isActive = aspectRatio === ratio;
                   return (
@@ -764,10 +764,10 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                       key={ratio}
                       type="button"
                       onClick={() => setAspectRatio(ratio)}
-                      className={`py-2 text-xs font-bold rounded-lg transition-all cursor-pointer tabular-nums ${
+                      className={`py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer tabular-nums border ${
                         isActive
-                          ? 'bg-[#D9C9A3] text-[#0E1726] shadow-xs'
-                          : 'text-[#57657E] dark:text-[#9AA3B5] hover:text-[#121D30] dark:hover:text-[#F1ECE2] hover:bg-[#F0EAE0] dark:hover:bg-[#16213A]'
+                          ? 'bg-[#FFFFFF] text-[#1A2230] border-[#C2AC84]/70 shadow-2xs dark:bg-[#273044] dark:text-[#DFCCA6] dark:border-[#C2AC84]/40'
+                          : 'border-transparent text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE] hover:bg-[#FFFFFF]/60 dark:hover:bg-[#1D2332]'
                       }`}
                     >
                       {ratio}
@@ -779,19 +779,18 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
 
             {/* ModelSelector + ResolutionSelector */}
             <div>
-              <label className="text-[11px] font-semibold text-[#57657E] dark:text-[#9AA3B5] block mb-2">
+              <label className="text-[11px] font-semibold text-[#556074] dark:text-[#94A0B4] block mb-2">
                 Chọn Model & Độ phân giải
               </label>
 
-              {/* 2 Segmented Model Tabs */}
-              <div className="rounded-xl p-1 bg-[#FFFFFF] dark:bg-[#111B2D] border border-[#E2D9C8] dark:border-[#24304A] grid grid-cols-2 gap-1 mb-2.5">
+              <div className="rounded-xl p-1 bg-[#ECEEF2] dark:bg-[#12161F] border border-[#D8DEE8] dark:border-[#293244] grid grid-cols-2 gap-1 mb-2.5">
                 <button
                   type="button"
                   onClick={() => handleModelSwitch('nano-banana')}
-                  className={`py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                  className={`py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer border ${
                     aiModel === 'nano-banana'
-                      ? 'bg-[#D9C9A3] text-[#0E1726] shadow-xs'
-                      : 'text-[#57657E] dark:text-[#9AA3B5] hover:text-[#121D30] dark:hover:text-[#F1ECE2]'
+                      ? 'bg-[#FFFFFF] text-[#1A2230] border-[#C2AC84]/70 shadow-2xs dark:bg-[#273044] dark:text-[#DFCCA6] dark:border-[#C2AC84]/40'
+                      : 'border-transparent text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE]'
                   }`}
                 >
                   Nano Banana
@@ -799,17 +798,16 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                 <button
                   type="button"
                   onClick={() => handleModelSwitch('gpt-2')}
-                  className={`py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                  className={`py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer border ${
                     aiModel === 'gpt-2'
-                      ? 'bg-[#D9C9A3] text-[#0E1726] shadow-xs'
-                      : 'text-[#57657E] dark:text-[#9AA3B5] hover:text-[#121D30] dark:hover:text-[#F1ECE2]'
+                      ? 'bg-[#FFFFFF] text-[#1A2230] border-[#C2AC84]/70 shadow-2xs dark:bg-[#273044] dark:text-[#DFCCA6] dark:border-[#C2AC84]/40'
+                      : 'border-transparent text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE]'
                   }`}
                 >
                   GPT 2
                 </button>
               </div>
 
-              {/* Resolution Cards */}
               <div className="grid grid-cols-2 gap-2.5">
                 {currentTiers.map((tier) => {
                   const isActive = resolution === tier.key;
@@ -820,32 +818,32 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                       onClick={() => setResolution(tier.key)}
                       className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
                         isActive
-                          ? 'bg-[#D9C9A3]/15 border-[#D9C9A3] shadow-xs'
-                          : 'bg-[#FFFFFF] dark:bg-[#111B2D] border-[#E2D9C8] dark:border-[#24304A] hover:border-[#D9C9A3]/60'
+                          ? 'bg-[#FBF8F1] dark:bg-[#202737] border-[#B89D6C] dark:border-[#C2AC84]/55 shadow-2xs'
+                          : 'bg-[#FFFFFF] dark:bg-[#12161F] border-[#D8DEE8] dark:border-[#293244] hover:border-[#C2AC84]/50'
                       }`}
                     >
                       <div className="w-full">
                         <div className="flex items-center justify-between gap-1.5">
-                          <span className="text-xs font-bold text-[#121D30] dark:text-[#F1ECE2]">
+                          <span className="text-xs font-bold text-[#1A2230] dark:text-[#E6E8EE]">
                             {tier.name}
                           </span>
                           <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
                               isActive
-                                ? 'bg-[#D9C9A3] text-[#0E1726]'
-                                : 'bg-[#F0EAE0] dark:bg-[#16213A] text-[#57657E] dark:text-[#9AA3B5]'
+                                ? 'bg-[#ECE4D3] text-[#6E552C] dark:bg-[#313B52] dark:text-[#DFCCA6]'
+                                : 'bg-[#ECEEF2] dark:bg-[#1D2332] text-[#556074] dark:text-[#94A0B4]'
                             }`}
                           >
                             {tier.badge}
                           </span>
                         </div>
-                        <p className="text-[11px] text-[#57657E] dark:text-[#9AA3B5] mt-1 line-clamp-1">
+                        <p className="text-[11px] text-[#556074] dark:text-[#94A0B4] mt-1 line-clamp-1">
                           {tier.desc}
                         </p>
                       </div>
 
-                      <div className="inline-flex items-center gap-1 self-start px-2 py-0.5 rounded-full bg-[#F0EAE0] dark:bg-[#16213A] border border-[#E2D9C8] dark:border-[#24304A] text-[11px] font-bold text-[#8E733D] dark:text-[#D9C9A3] tabular-nums">
-                        <span className="material-symbols-outlined text-[13px] text-amber-500">
+                      <div className="inline-flex items-center gap-1 self-start px-2 py-0.5 rounded-full bg-[#F4F5F7] dark:bg-[#181D29] border border-[#E5E9F0] dark:border-[#293244] text-[11px] font-bold text-[#7E6439] dark:text-[#DFCCA6] tabular-nums">
+                        <span className="material-symbols-outlined text-[13px] text-[#9A7B46] dark:text-[#DFCCA6]">
                           monetization_on
                         </span>
                         <span>{tier.cost}</span>
@@ -856,12 +854,12 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
               </div>
             </div>
 
-            {/* Image Count 4-column segmented bar */}
+            {/* Image Count */}
             <div>
-              <label className="text-[11px] font-semibold text-[#57657E] dark:text-[#9AA3B5] block mb-2">
+              <label className="text-[11px] font-semibold text-[#556074] dark:text-[#94A0B4] block mb-2">
                 {t('imageCountLabel')}
               </label>
-              <div className="rounded-xl p-1 bg-[#FFFFFF] dark:bg-[#111B2D] border border-[#E2D9C8] dark:border-[#24304A] grid grid-cols-4 gap-1">
+              <div className="rounded-xl p-1 bg-[#ECEEF2] dark:bg-[#12161F] border border-[#D8DEE8] dark:border-[#293244] grid grid-cols-4 gap-1">
                 {[1, 2, 3, 4].map((num) => {
                   const isActive = imageCount === num;
                   return (
@@ -869,10 +867,10 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                       key={num}
                       type="button"
                       onClick={() => setImageCount(num)}
-                      className={`py-2 text-xs font-bold rounded-lg transition-all cursor-pointer tabular-nums ${
+                      className={`py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer tabular-nums border ${
                         isActive
-                          ? 'bg-[#D9C9A3] text-[#0E1726] shadow-xs'
-                          : 'text-[#57657E] dark:text-[#9AA3B5] hover:text-[#121D30] dark:hover:text-[#F1ECE2] hover:bg-[#F0EAE0] dark:hover:bg-[#16213A]'
+                          ? 'bg-[#FFFFFF] text-[#1A2230] border-[#C2AC84]/70 shadow-2xs dark:bg-[#273044] dark:text-[#DFCCA6] dark:border-[#C2AC84]/40'
+                          : 'border-transparent text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE] hover:bg-[#FFFFFF]/60 dark:hover:bg-[#1D2332]'
                       }`}
                     >
                       {num}
@@ -889,7 +887,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
               <button
                 type="button"
                 onClick={handleQuickDemoCredits}
-                className="px-2.5 py-1 rounded-lg bg-[#D9C9A3] text-[#0E1726] font-bold whitespace-nowrap cursor-pointer"
+                className="px-2.5 py-1 rounded-lg bg-[#242D3E] text-[#F8F6F1] dark:bg-[#C2AC84] dark:text-[#141821] font-bold whitespace-nowrap cursor-pointer"
               >
                 + Nạp nhanh
               </button>
@@ -898,15 +896,15 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
         </div>
 
         {/* Sticky Footer CTA */}
-        <div className="p-4 border-t border-[#E2D9C8] dark:border-[#24304A] bg-[#FFFFFF] dark:bg-[#121D30] shrink-0">
+        <div className="p-4 border-t border-[#E5E9F0] dark:border-[#293244] bg-[#FFFFFF] dark:bg-[#181D29] shrink-0">
           <button
             type="button"
             onClick={handleGenerate}
             disabled={isGenerating}
-            className={`w-full py-3.5 px-5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all cursor-pointer ${
+            className={`w-full py-3.5 px-5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer ${
               isGenerating
-                ? 'bg-[#F0EAE0] dark:bg-[#1C2944] text-[#8792A6] dark:text-[#646E84] cursor-not-allowed'
-                : 'bg-gradient-to-r from-[#D9C9A3] to-[#EDE2C8] hover:opacity-95 text-[#0E1726] shadow-md'
+                ? 'bg-[#ECEEF2] dark:bg-[#222938] text-[#7C8699] dark:text-[#6E7A91] cursor-not-allowed'
+                : 'bg-[#242D3E] hover:bg-[#1B2230] text-[#F8F6F1] dark:bg-[#C2AC84] dark:hover:bg-[#CEBA95] dark:text-[#141821] shadow-sm'
             }`}
           >
             {isGenerating ? (
@@ -921,7 +919,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                 <span>{t('generateBtn')}</span>
                 <span className="opacity-40">|</span>
                 <span className="tabular-nums">{totalCost}</span>
-                <span className="material-symbols-outlined text-[18px] text-amber-600">
+                <span className="material-symbols-outlined text-[18px] text-[#DFCCA6] dark:text-[#6B4E1E]">
                   monetization_on
                 </span>
               </>
@@ -930,18 +928,16 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
         </div>
       </aside>
 
-      {/* RIGHT COLUMN (Single Unified Result Viewport) */}
-      <section className="flex-1 lg:sticky lg:top-[128px] lg:h-[calc(100vh-152px)] min-h-[540px] rounded-2xl border shadow-sm bg-[#FFFFFF] dark:bg-[#121D30] border-[#E2D9C8] dark:border-[#24304A] flex flex-col overflow-hidden relative">
-        {/* Main Result Area */}
+      {/* RIGHT COLUMN */}
+      <section className="flex-1 lg:sticky lg:top-[128px] lg:h-[calc(100vh-152px)] min-h-[540px] rounded-2xl border shadow-xs bg-[#FFFFFF] dark:bg-[#181D29] border-[#D8DEE8] dark:border-[#293244] flex flex-col overflow-hidden relative">
         <div className="flex-1 relative p-3 sm:p-4 flex flex-col overflow-hidden">
           {customMainFrame ? (
             <div className="flex-1 flex flex-col gap-3 overflow-hidden">
-              {/* Top Bar */}
               <div className="flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2">
                   {isGenerating && (
-                    <div className="px-3 py-1.5 rounded-full bg-black/55 backdrop-blur-md text-white text-xs font-semibold flex items-center gap-2 border border-white/15">
-                      <span className="w-3.5 h-3.5 rounded-full border-2 border-[#D9C9A3] border-t-transparent animate-spin" />
+                    <div className="px-3 py-1.5 rounded-full bg-[#181D29]/85 backdrop-blur-md text-[#E6E8EE] text-xs font-semibold flex items-center gap-2 border border-white/10">
+                      <span className="w-3.5 h-3.5 rounded-full border-2 border-[#C2AC84] border-t-transparent animate-spin" />
                       <span className="tabular-nums">
                         Đang xử lý ({batchDone}/{imageCount})...
                       </span>
@@ -955,7 +951,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                     <a
                       href={currentResultImage}
                       download={`${downloadPrefix}_${selectedResultIndex + 1}.png`}
-                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FAF7F0] dark:bg-[#16213A] hover:bg-[#D9C9A3] hover:text-[#0E1726] border border-[#E2D9C8] dark:border-[#24304A] text-xs font-bold text-[#121D30] dark:text-[#F1ECE2] shadow-xs transition-colors"
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F4F5F7] dark:bg-[#1D2332] hover:bg-[#E6E9F0] dark:hover:bg-[#273044] border border-[#D8DEE8] dark:border-[#293244] text-xs font-semibold text-[#1A2230] dark:text-[#E6E8EE] shadow-2xs transition-colors"
                     >
                       <span className="material-symbols-outlined text-[16px]">download</span>
                       <span className="hidden sm:inline">{t('btnDownload')}</span>
@@ -964,7 +960,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                     <button
                       type="button"
                       onClick={() => setIsZoomOpen(true)}
-                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FAF7F0] dark:bg-[#16213A] hover:bg-[#D9C9A3] hover:text-[#0E1726] border border-[#E2D9C8] dark:border-[#24304A] text-xs font-bold text-[#121D30] dark:text-[#F1ECE2] shadow-xs transition-colors cursor-pointer"
+                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F4F5F7] dark:bg-[#1D2332] hover:bg-[#E6E9F0] dark:hover:bg-[#273044] border border-[#D8DEE8] dark:border-[#293244] text-xs font-semibold text-[#1A2230] dark:text-[#E6E8EE] shadow-2xs transition-colors cursor-pointer"
                       title="Phóng to"
                     >
                       <span className="material-symbols-outlined text-[16px]">zoom_in</span>
@@ -974,10 +970,10 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                     <button
                       type="button"
                       onClick={() => setIsFavorite((prev) => !prev)}
-                      className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold shadow-xs transition-colors cursor-pointer ${
+                      className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold shadow-2xs transition-colors cursor-pointer ${
                         isFavorite
-                          ? 'bg-[#D9C9A3] border-[#D9C9A3] text-[#0E1726]'
-                          : 'bg-[#FAF7F0] dark:bg-[#16213A] border-[#E2D9C8] dark:border-[#24304A] text-[#121D30] dark:text-[#F1ECE2] hover:bg-[#D9C9A3] hover:text-[#0E1726]'
+                          ? 'bg-[#242D3E] border-[#242D3E] text-[#F8F6F1] dark:bg-[#273044] dark:border-[#C2AC84]/50 dark:text-[#DFCCA6]'
+                          : 'bg-[#F4F5F7] dark:bg-[#1D2332] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE] hover:bg-[#E6E9F0] dark:hover:bg-[#273044]'
                       }`}
                       title={t('btnFavorite')}
                     >
@@ -990,15 +986,15 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                 )}
               </div>
 
-              <div className="flex-1 rounded-2xl overflow-hidden bg-[#FAF7F0] dark:bg-[#0E1726] border border-[#E2D9C8] dark:border-[#24304A] relative">
+              <div className="flex-1 rounded-2xl overflow-hidden bg-[#F4F5F7] dark:bg-[#12161F] border border-[#E5E9F0] dark:border-[#222938] relative">
                 {customMainFrame}
                 {isGenerating && generatedImages.length === 0 && (
-                  <div className="absolute inset-0 z-20 backdrop-blur-sm bg-[#F8F5EE]/75 dark:bg-[#0E1726]/75 flex flex-col items-center justify-center gap-3">
-                    <div className="w-11 h-11 rounded-full border-3 border-[#D9C9A3] border-t-transparent animate-spin" />
-                    <p className="text-sm font-bold text-[#121D30] dark:text-[#F1ECE2]">
+                  <div className="absolute inset-0 z-20 backdrop-blur-sm bg-[#F3F4F6]/80 dark:bg-[#12161F]/80 flex flex-col items-center justify-center gap-3">
+                    <div className="w-11 h-11 rounded-full border-3 border-[#C2AC84] border-t-transparent animate-spin" />
+                    <p className="text-sm font-bold text-[#1A2230] dark:text-[#E6E8EE]">
                       Đang xử lý (0/{imageCount})...
                     </p>
-                    <p className="text-xs text-[#57657E] dark:text-[#9AA3B5]">
+                    <p className="text-xs text-[#556074] dark:text-[#94A0B4]">
                       Hệ thống đang xử lý chi tiết, vật liệu và ánh sáng AI
                     </p>
                   </div>
@@ -1006,27 +1002,26 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
               </div>
             </div>
           ) : generatedImages.length === 0 ? (
-            <div className="flex-1 rounded-2xl border border-dashed border-[#E2D9C8] dark:border-[#24304A] bg-[#FAF7F0] dark:bg-[#0E1726]/60 flex flex-col items-center justify-center p-6 text-center relative overflow-hidden">
+            <div className="flex-1 rounded-2xl border border-dashed border-[#D8DEE8] dark:border-[#293244] bg-[#F4F5F7] dark:bg-[#12161F] flex flex-col items-center justify-center p-6 text-center relative overflow-hidden">
               <button
                 type="button"
                 onClick={() => setIsGuideModalOpen(true)}
-                className="px-6 py-3.5 rounded-xl bg-gradient-to-r from-[#D9C9A3] to-[#EDE2C8] hover:opacity-95 text-[#0E1726] font-bold text-sm shadow-md flex items-center gap-2 transition-all cursor-pointer"
+                className="px-6 py-3 rounded-xl bg-[#242D3E] hover:bg-[#1B2230] text-[#F8F6F1] dark:bg-[#273044] dark:hover:bg-[#303B54] dark:text-[#DFCCA6] dark:border dark:border-[#C2AC84]/35 font-semibold text-sm shadow-xs flex items-center gap-2 transition-colors cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[20px]">menu_book</span>
                 <span>{t('tabGuide')}</span>
               </button>
-              <p className="text-xs text-[#57657E] dark:text-[#9AA3B5] mt-3 max-w-sm leading-relaxed">
+              <p className="text-xs text-[#556074] dark:text-[#94A0B4] mt-3 max-w-sm leading-relaxed">
                 {emptyHintText}
               </p>
 
-              {/* First-image generating blur overlay */}
               {isGenerating && (
-                <div className="absolute inset-0 z-20 backdrop-blur-sm bg-[#F8F5EE]/75 dark:bg-[#0E1726]/75 flex flex-col items-center justify-center gap-3">
-                  <div className="w-11 h-11 rounded-full border-3 border-[#D9C9A3] border-t-transparent animate-spin" />
-                  <p className="text-sm font-bold text-[#121D30] dark:text-[#F1ECE2]">
+                <div className="absolute inset-0 z-20 backdrop-blur-sm bg-[#F3F4F6]/80 dark:bg-[#12161F]/80 flex flex-col items-center justify-center gap-3">
+                  <div className="w-11 h-11 rounded-full border-3 border-[#C2AC84] border-t-transparent animate-spin" />
+                  <p className="text-sm font-bold text-[#1A2230] dark:text-[#E6E8EE]">
                     Đang xử lý (0/{imageCount})...
                   </p>
-                  <p className="text-xs text-[#57657E] dark:text-[#9AA3B5]">
+                  <p className="text-xs text-[#556074] dark:text-[#94A0B4]">
                     Hệ thống đang dựng ánh sáng, vật liệu và phối cảnh AI
                   </p>
                 </div>
@@ -1034,12 +1029,11 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
             </div>
           ) : (
             <div className="flex-1 flex flex-col gap-3 overflow-hidden">
-              {/* Top Bar: Batch Progress / Extra Left + Action Row (Right) */}
               <div className="flex items-center justify-between gap-2 shrink-0">
                 <div className="flex items-center gap-2">
                   {isGenerating && (
-                    <div className="px-3 py-1.5 rounded-full bg-black/55 backdrop-blur-md text-white text-xs font-semibold flex items-center gap-2 border border-white/15">
-                      <span className="w-3.5 h-3.5 rounded-full border-2 border-[#D9C9A3] border-t-transparent animate-spin" />
+                    <div className="px-3 py-1.5 rounded-full bg-[#181D29]/85 backdrop-blur-md text-[#E6E8EE] text-xs font-semibold flex items-center gap-2 border border-white/10">
+                      <span className="w-3.5 h-3.5 rounded-full border-2 border-[#C2AC84] border-t-transparent animate-spin" />
                       <span className="tabular-nums">
                         Đang xử lý ({batchDone}/{imageCount})...
                       </span>
@@ -1052,7 +1046,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                   <a
                     href={currentResultImage}
                     download={`${downloadPrefix}_${selectedResultIndex + 1}.png`}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FAF7F0] dark:bg-[#16213A] hover:bg-[#D9C9A3] hover:text-[#0E1726] border border-[#E2D9C8] dark:border-[#24304A] text-xs font-bold text-[#121D30] dark:text-[#F1ECE2] shadow-xs transition-colors"
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F4F5F7] dark:bg-[#1D2332] hover:bg-[#E6E9F0] dark:hover:bg-[#273044] border border-[#D8DEE8] dark:border-[#293244] text-xs font-semibold text-[#1A2230] dark:text-[#E6E8EE] shadow-2xs transition-colors"
                   >
                     <span className="material-symbols-outlined text-[16px]">download</span>
                     <span className="hidden sm:inline">{t('btnDownload')}</span>
@@ -1061,7 +1055,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                   <button
                     type="button"
                     onClick={() => setIsZoomOpen(true)}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#FAF7F0] dark:bg-[#16213A] hover:bg-[#D9C9A3] hover:text-[#0E1726] border border-[#E2D9C8] dark:border-[#24304A] text-xs font-bold text-[#121D30] dark:text-[#F1ECE2] shadow-xs transition-colors cursor-pointer"
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F4F5F7] dark:bg-[#1D2332] hover:bg-[#E6E9F0] dark:hover:bg-[#273044] border border-[#D8DEE8] dark:border-[#293244] text-xs font-semibold text-[#1A2230] dark:text-[#E6E8EE] shadow-2xs transition-colors cursor-pointer"
                     title="Phóng to"
                   >
                     <span className="material-symbols-outlined text-[16px]">zoom_in</span>
@@ -1071,10 +1065,10 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                   <button
                     type="button"
                     onClick={() => setIsFavorite((prev) => !prev)}
-                    className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold shadow-xs transition-colors cursor-pointer ${
+                    className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold shadow-2xs transition-colors cursor-pointer ${
                       isFavorite
-                        ? 'bg-[#D9C9A3] border-[#D9C9A3] text-[#0E1726]'
-                        : 'bg-[#FAF7F0] dark:bg-[#16213A] border-[#E2D9C8] dark:border-[#24304A] text-[#121D30] dark:text-[#F1ECE2] hover:bg-[#D9C9A3] hover:text-[#0E1726]'
+                        ? 'bg-[#242D3E] border-[#242D3E] text-[#F8F6F1] dark:bg-[#273044] dark:border-[#C2AC84]/50 dark:text-[#DFCCA6]'
+                        : 'bg-[#F4F5F7] dark:bg-[#1D2332] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE] hover:bg-[#E6E9F0] dark:hover:bg-[#273044]'
                     }`}
                     title={t('btnFavorite')}
                   >
@@ -1086,8 +1080,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                 </div>
               </div>
 
-              {/* Unified Image Frame */}
-              <div className="flex-1 rounded-2xl overflow-hidden bg-[#FAF7F0] dark:bg-[#0E1726] border border-[#E2D9C8] dark:border-[#24304A] relative">
+              <div className="flex-1 rounded-2xl overflow-hidden bg-[#F4F5F7] dark:bg-[#12161F] border border-[#E5E9F0] dark:border-[#222938] relative">
                 {uploadedImage ? (
                   <BeforeAfterSlider
                     beforeImage={currentResultImage}
@@ -1108,21 +1101,21 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
             </div>
           )}
 
-          {/* Floating Circular Help Button (bottom-right of viewport) */}
+          {/* Floating Circular Help Button */}
           <button
             type="button"
             onClick={() => setIsGuideModalOpen(true)}
-            className="absolute bottom-6 right-6 z-30 w-14 h-14 rounded-full bg-gradient-to-br from-[#D9C9A3] to-[#EDE2C8] text-[#0E1726] shadow-xl flex items-center justify-center hover:scale-105 transition-transform cursor-pointer"
+            className="absolute bottom-6 right-6 z-30 w-12 h-12 rounded-full bg-[#242D3E] dark:bg-[#273044] text-[#DFCCA6] border border-transparent dark:border-[#C2AC84]/40 shadow-lg flex items-center justify-center hover:scale-105 transition-transform cursor-pointer"
             title="Hướng dẫn sử dụng"
             aria-label="Hướng dẫn sử dụng"
           >
-            <span className="material-symbols-outlined text-[26px]">help</span>
+            <span className="material-symbols-outlined text-[22px]">help</span>
           </button>
         </div>
 
         {/* Fixed Bottom Thumbnail Strip */}
         {(generatedImages.length > 0 || isGenerating) && (
-          <div className="border-t border-[#E2D9C8] dark:border-[#24304A] p-2.5 bg-[#FAF7F0] dark:bg-[#111B2D] shrink-0">
+          <div className="border-t border-[#E5E9F0] dark:border-[#293244] p-2.5 bg-[#F8F9FB] dark:bg-[#151A25] shrink-0">
             <div className="flex items-center justify-center gap-2.5 overflow-x-auto py-0.5">
               {generatedImages.map((img, idx) => {
                 const isSelected = selectedResultIndex === idx;
@@ -1133,8 +1126,8 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                     onClick={() => setSelectedResultIndex(idx)}
                     className={`w-16 md:w-20 aspect-square rounded-lg overflow-hidden border-2 transition-all cursor-pointer shrink-0 ${
                       isSelected
-                        ? 'border-[#D9C9A3] scale-105 shadow-md'
-                        : 'border-[#E2D9C8] dark:border-[#24304A] opacity-70 hover:opacity-100'
+                        ? 'border-[#C2AC84] scale-105 shadow-sm'
+                        : 'border-[#D8DEE8] dark:border-[#293244] opacity-75 hover:opacity-100'
                     }`}
                   >
                     <img
@@ -1152,9 +1145,9 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                   (_, sIdx) => (
                     <div
                       key={`skel-${sIdx}`}
-                      className="w-16 md:w-20 aspect-square rounded-lg border-2 border-dashed border-[#D9C9A3]/60 skeleton-shimmer bg-[#D9C9A3]/10 flex items-center justify-center shrink-0"
+                      className="w-16 md:w-20 aspect-square rounded-lg border border-dashed border-[#C2AC84]/60 skeleton-shimmer bg-[#C2AC84]/10 flex items-center justify-center shrink-0"
                     >
-                      <span className="material-symbols-outlined text-[18px] text-[#8E733D] dark:text-[#D9C9A3] animate-pulse">
+                      <span className="material-symbols-outlined text-[18px] text-[#7E6439] dark:text-[#DFCCA6] animate-pulse">
                         image
                       </span>
                     </div>
@@ -1175,19 +1168,19 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
 
       {/* Sample Image Modal */}
       {isSampleModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="max-w-2xl w-full rounded-2xl border shadow-2xl overflow-hidden bg-[#FFFFFF] dark:bg-[#121D30] border-[#E2D9C8] dark:border-[#24304A] text-[#121D30] dark:text-[#F1ECE2]">
-            <div className="px-5 py-4 border-b border-[#E2D9C8] dark:border-[#24304A] flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="max-w-2xl w-full rounded-2xl border shadow-2xl overflow-hidden bg-[#FFFFFF] dark:bg-[#181D29] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE]">
+            <div className="px-5 py-4 border-b border-[#E5E9F0] dark:border-[#293244] flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold">Thư viện ảnh mẫu đầu vào</h3>
-                <p className="text-xs text-[#57657E] dark:text-[#9AA3B5] mt-0.5">
+                <p className="text-xs text-[#556074] dark:text-[#94A0B4] mt-0.5">
                   Chọn nhanh một ảnh mẫu để thử nghiệm tính năng giữ khối & so sánh Before/After
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setIsSampleModalOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-[#F0EAE0] dark:hover:bg-[#1C2944] cursor-pointer"
+                className="p-1.5 rounded-lg hover:bg-[#ECEEF2] dark:hover:bg-[#252C3D] cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[20px]">close</span>
               </button>
@@ -1201,9 +1194,9 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                     setUploadedImage(sample.image);
                     setIsSampleModalOpen(false);
                   }}
-                  className="group rounded-xl overflow-hidden border border-[#E2D9C8] dark:border-[#24304A] hover:border-[#D9C9A3] text-left cursor-pointer transition-all"
+                  className="group rounded-xl overflow-hidden border border-[#D8DEE8] dark:border-[#293244] hover:border-[#C2AC84] text-left cursor-pointer transition-all"
                 >
-                  <div className="aspect-video overflow-hidden bg-[#111B2D]">
+                  <div className="aspect-video overflow-hidden bg-[#12161F]">
                     <img
                       src={sample.image}
                       alt={sample.title}
@@ -1220,11 +1213,11 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
 
       {/* Expanded Prompt Modal */}
       {isPromptModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="max-w-3xl w-full rounded-2xl border shadow-2xl overflow-hidden bg-[#FFFFFF] dark:bg-[#121D30] border-[#E2D9C8] dark:border-[#24304A] text-[#121D30] dark:text-[#F1ECE2]">
-            <div className="px-5 py-4 border-b border-[#E2D9C8] dark:border-[#24304A] flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="max-w-3xl w-full rounded-2xl border shadow-2xl overflow-hidden bg-[#FFFFFF] dark:bg-[#181D29] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE]">
+            <div className="px-5 py-4 border-b border-[#E5E9F0] dark:border-[#293244] flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[20px] text-[#8E733D] dark:text-[#D9C9A3]">
+                <span className="material-symbols-outlined text-[20px] text-[#7E6439] dark:text-[#DFCCA6]">
                   edit_note
                 </span>
                 <h3 className="text-sm font-bold">Trình soạn thảo Prompt mở rộng</h3>
@@ -1232,7 +1225,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
               <button
                 type="button"
                 onClick={() => setIsPromptModalOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-[#F0EAE0] dark:hover:bg-[#1C2944] cursor-pointer"
+                className="p-1.5 rounded-lg hover:bg-[#ECEEF2] dark:hover:bg-[#252C3D] cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[20px]">close</span>
               </button>
@@ -1244,11 +1237,11 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
                 placeholder={promptPlaceholder || t('promptPlaceholder')}
-                className="w-full p-4 text-sm leading-relaxed rounded-xl border bg-[#FAF7F0] dark:bg-[#111B2D] border-[#E2D9C8] dark:border-[#24304A] text-[#121D30] dark:text-[#F1ECE2] focus:outline-none focus:border-[#D9C9A3]"
+                className="w-full p-4 text-sm leading-relaxed rounded-xl border bg-[#F8F9FB] dark:bg-[#12161F] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE] focus:outline-none focus:border-[#C2AC84]"
               />
 
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <span className="text-xs text-[#57657E] dark:text-[#9AA3B5] tabular-nums">
+                <span className="text-xs text-[#556074] dark:text-[#94A0B4] tabular-nums">
                   {prompt.length} ký tự
                 </span>
 
@@ -1256,14 +1249,14 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                   <button
                     type="button"
                     onClick={() => setPrompt('')}
-                    className="px-3 py-2 rounded-lg border border-[#E2D9C8] dark:border-[#24304A] text-xs font-semibold text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                    className="px-3 py-2 rounded-lg border border-[#D8DEE8] dark:border-[#293244] text-xs font-semibold text-rose-500 hover:bg-rose-500/10 cursor-pointer"
                   >
                     Xóa tất cả
                   </button>
                   <button
                     type="button"
                     onClick={handleCopyPrompt}
-                    className="px-3 py-2 rounded-lg border border-[#E2D9C8] dark:border-[#24304A] bg-[#F0EAE0] dark:bg-[#16213A] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    className="px-3 py-2 rounded-lg border border-[#D8DEE8] dark:border-[#293244] bg-[#F4F5F7] dark:bg-[#1D2332] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                   >
                     <span className="material-symbols-outlined text-[15px]">content_copy</span>
                     <span>{copiedPrompt ? 'Đã copy' : 'Copy'}</span>
@@ -1271,7 +1264,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                   <button
                     type="button"
                     onClick={() => setIsPromptModalOpen(false)}
-                    className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#D9C9A3] to-[#EDE2C8] text-[#0E1726] text-xs font-bold cursor-pointer"
+                    className="px-4 py-2 rounded-lg bg-[#242D3E] hover:bg-[#1B2230] text-[#F8F6F1] dark:bg-[#C2AC84] dark:hover:bg-[#CEBA95] dark:text-[#141821] text-xs font-bold cursor-pointer"
                   >
                     Xong
                   </button>
@@ -1284,14 +1277,14 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
 
       {/* User Guide Modal */}
       {isGuideModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="max-w-2xl w-full rounded-2xl border shadow-2xl overflow-hidden bg-[#FFFFFF] dark:bg-[#121D30] border-[#E2D9C8] dark:border-[#24304A] text-[#121D30] dark:text-[#F1ECE2]">
-            <div className="px-5 py-4 border-b border-[#E2D9C8] dark:border-[#24304A] flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="max-w-2xl w-full rounded-2xl border shadow-2xl overflow-hidden bg-[#FFFFFF] dark:bg-[#181D29] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE]">
+            <div className="px-5 py-4 border-b border-[#E5E9F0] dark:border-[#293244] flex items-center justify-between">
               <h3 className="text-base font-bold">{guideTitle}</h3>
               <button
                 type="button"
                 onClick={() => setIsGuideModalOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-[#F0EAE0] dark:hover:bg-[#1C2944] cursor-pointer"
+                className="p-1.5 rounded-lg hover:bg-[#ECEEF2] dark:hover:bg-[#252C3D] cursor-pointer"
               >
                 <span className="material-symbols-outlined text-[20px]">close</span>
               </button>
@@ -1301,13 +1294,13 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
               {guideSteps.map((step, idx) => (
                 <div
                   key={idx}
-                  className="p-4 rounded-xl bg-[#FAF7F0] dark:bg-[#16213A] border border-[#E2D9C8] dark:border-[#24304A]"
+                  className="p-4 rounded-xl bg-[#F8F9FB] dark:bg-[#151A25] border border-[#E5E9F0] dark:border-[#222938]"
                 >
-                  <span className="w-7 h-7 rounded-lg bg-[#D9C9A3] text-[#0E1726] flex items-center justify-center font-bold text-xs mb-3">
+                  <span className="w-7 h-7 rounded-lg bg-[#242D3E] dark:bg-[#273044] text-[#DFCCA6] flex items-center justify-center font-bold text-xs mb-3">
                     {idx + 1}
                   </span>
                   <h4 className="text-xs font-bold">{step.title}</h4>
-                  <p className="text-[11px] text-[#57657E] dark:text-[#9AA3B5] mt-1.5 leading-relaxed">
+                  <p className="text-[11px] text-[#556074] dark:text-[#94A0B4] mt-1.5 leading-relaxed">
                     {step.desc}
                   </p>
                 </div>

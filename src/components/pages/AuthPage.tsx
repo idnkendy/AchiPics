@@ -8,6 +8,7 @@ import {
   Phone,
   CheckCircle,
   AlertCircle,
+  Info,
 } from 'lucide-react';
 import {
   signInWithEmail,
@@ -17,8 +18,7 @@ import {
 } from '../../lib/supabase';
 
 export const AuthPage: React.FC = () => {
-  const { setActiveRoute, setUser, theme } = useApp();
-  const isLight = theme === 'light';
+  const { setActiveRoute, setUser, redirectAfterLogin, setRedirectAfterLogin } = useApp();
 
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
@@ -28,6 +28,12 @@ export const AuthPage: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  const navigatePostLogin = () => {
+    const dest = redirectAfterLogin || '/image';
+    setRedirectAfterLogin(null);
+    setActiveRoute(dest);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,9 +56,11 @@ export const AuthPage: React.FC = () => {
             isLoggedIn: true,
             provider: 'supabase',
           });
-          setActiveRoute('/image');
+          navigatePostLogin();
         } else {
-          setSuccessMsg('Đăng ký thành công! Vui lòng kiểm tra email để xác nhận tài khoản trước khi đăng nhập.');
+          setSuccessMsg(
+            'Đăng ký thành công! Vui lòng kiểm tra email để xác nhận tài khoản trước khi đăng nhập.'
+          );
         }
       } else {
         const data = await signInWithEmail(email, password);
@@ -69,12 +77,11 @@ export const AuthPage: React.FC = () => {
             isLoggedIn: true,
             provider: 'supabase',
           });
-          setActiveRoute('/image');
+          navigatePostLogin();
         }
       }
     } catch (err: any) {
-      console.error('Supabase Auth error:', err);
-      let message = err.message || 'Đăng nhập không thành công.';
+      let message = err?.message || 'Đăng nhập không thành công.';
       if (message.includes('Invalid login credentials')) {
         message = 'Email hoặc mật khẩu không chính xác.';
       } else if (message.includes('Email not confirmed')) {
@@ -94,40 +101,24 @@ export const AuthPage: React.FC = () => {
     setErrorMsg(null);
     const cfg = getSupabaseConfig();
     if (!cfg.isConfigured) {
-      setErrorMsg('Vui lòng kiểm tra cấu hình Supabase đã nhập tại back-end (api/index.js).');
+      setErrorMsg('Chưa cấu hình kết nối Supabase. Vui lòng kiểm tra biến môi trường.');
       return;
     }
     try {
       await signInWithOAuth('google');
     } catch (err: any) {
-      setErrorMsg(err.message || 'Lỗi xác thực Google qua Supabase');
+      setErrorMsg(err?.message || 'Lỗi xác thực Google qua Supabase.');
     }
   };
 
   return (
-    <div
-      className={`min-h-screen flex flex-col items-center justify-center p-4 font-sans relative transition-colors ${
-        isLight
-          ? 'bg-[#F4F7FC] text-[#06080D] selection:bg-[#2563EB] selection:text-[#FFFFFF]'
-          : 'bg-[#06080D] text-[#F4F7FB] selection:bg-[#A3E635] selection:text-[#06080D]'
-      }`}
-    >
-      {/* Ambient Cobalt + Lime background glow */}
-      <div
-        className={`absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[640px] h-[420px] pointer-events-none ${
-          isLight
-            ? 'bg-[radial-gradient(ellipse,rgba(37,99,235,0.10)_0%,transparent_70%)]'
-            : 'bg-[radial-gradient(ellipse,rgba(37,99,235,0.22)_0%,rgba(163,230,53,0.06)_45%,transparent_72%)]'
-        }`}
-      />
-
+    <div className="min-h-screen flex flex-col items-center justify-center p-4 font-sans relative transition-colors bg-[#F3F4F6] dark:bg-[#12161F] text-[#1A2230] dark:text-[#E6E8EE]">
       {/* Top Bar: Back button */}
       <div className="absolute top-6 left-6 z-20">
         <button
+          type="button"
           onClick={() => setActiveRoute('/')}
-          className={`flex items-center gap-2 text-xs font-semibold transition-colors cursor-pointer ${
-            isLight ? 'text-[#475569] hover:text-[#1D4ED8]' : 'text-[#9BAAC6] hover:text-[#A3E635]'
-          }`}
+          className="flex items-center gap-2 text-xs font-semibold transition-colors cursor-pointer text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE]"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Về trang chủ</span>
@@ -135,31 +126,29 @@ export const AuthPage: React.FC = () => {
       </div>
 
       <div className="w-full max-w-md my-12 relative z-10">
-        {/* Main Auth Card */}
-        <div
-          className={`p-8 sm:p-9 rounded-3xl border shadow-2xl relative ${
-            isLight ? 'bg-[#FFFFFF] border-[#C7D6EE]' : 'bg-[#0D162B] border-[#1D3566]'
-          }`}
-        >
+        <div className="p-8 sm:p-9 rounded-2xl border shadow-lg bg-[#FFFFFF] dark:bg-[#181D29] border-[#D8DEE8] dark:border-[#293244]">
           {/* Logo & Header */}
           <div className="text-center mb-6">
-            <div className="w-11 h-11 rounded-xl bg-[#2563EB] border border-[#A3E635]/45 flex items-center justify-center text-[#A3E635] font-extrabold text-xl shadow-md mx-auto mb-3">
+            <div className="w-11 h-11 rounded-xl bg-[#242D3E] dark:bg-[#C2AC84] flex items-center justify-center text-[#F5F2EB] dark:text-[#141821] font-extrabold text-xl mx-auto mb-3">
               A
             </div>
-            <h1 className={`text-2xl font-bold tracking-tight ${isLight ? 'text-[#06080D]' : 'text-[#F4F7FB]'}`}>
+            <h1 className="text-2xl font-bold tracking-tight text-[#1A2230] dark:text-[#E6E8EE]">
               AchiPics
             </h1>
-            <p className={`text-xs mt-1.5 ${isLight ? 'text-[#475569]' : 'text-[#9BAAC6]'}`}>
-              Nền tảng AI hàng đầu hỗ trợ KTS & NTK kiến tạo không gian
+            <p className="text-xs mt-1.5 text-[#556074] dark:text-[#94A0B4]">
+              Nền tảng AI kiến tạo không gian kiến trúc & nội thất
             </p>
           </div>
 
+          {redirectAfterLogin && (
+            <div className="p-3 mb-4 rounded-xl bg-[#F3F4F6] dark:bg-[#1D2332] border border-[#D8DEE8] dark:border-[#293244] text-[#556074] dark:text-[#C9D2E3] text-xs flex items-center gap-2">
+              <Info className="w-4 h-4 shrink-0 text-[#856E47] dark:text-[#C2AC84]" />
+              <span>Vui lòng đăng nhập để vào không gian tạo ảnh AI.</span>
+            </div>
+          )}
+
           {/* Auth Mode Tabs */}
-          <div
-            className={`grid grid-cols-2 gap-1 p-1 border rounded-xl mb-5 ${
-              isLight ? 'bg-[#EAF0FA] border-[#C7D6EE]' : 'bg-[#0A101E] border-[#1D3566]'
-            }`}
-          >
+          <div className="grid grid-cols-2 gap-1 p-1 border rounded-xl mb-5 bg-[#ECEEF2] dark:bg-[#12161F] border-[#D8DEE8] dark:border-[#293244]">
             <button
               type="button"
               onClick={() => {
@@ -169,10 +158,8 @@ export const AuthPage: React.FC = () => {
               }}
               className={`py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                 authMode === 'login'
-                  ? 'bg-[#A3E635] text-[#06080D] font-bold shadow-xs'
-                  : isLight
-                    ? 'text-[#475569] hover:text-[#06080D]'
-                    : 'text-[#9BAAC6] hover:text-[#F4F7FB]'
+                  ? 'bg-[#FFFFFF] dark:bg-[#252C3D] text-[#1A2230] dark:text-[#DFCCA6] shadow-xs border border-[#D8DEE8] dark:border-[#C2AC84]/35'
+                  : 'text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE]'
               }`}
             >
               Đăng nhập
@@ -186,10 +173,8 @@ export const AuthPage: React.FC = () => {
               }}
               className={`py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
                 authMode === 'register'
-                  ? 'bg-[#A3E635] text-[#06080D] font-bold shadow-xs'
-                  : isLight
-                    ? 'text-[#475569] hover:text-[#06080D]'
-                    : 'text-[#9BAAC6] hover:text-[#F4F7FB]'
+                  ? 'bg-[#FFFFFF] dark:bg-[#252C3D] text-[#1A2230] dark:text-[#DFCCA6] shadow-xs border border-[#D8DEE8] dark:border-[#C2AC84]/35'
+                  : 'text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE]'
               }`}
             >
               Đăng ký
@@ -201,11 +186,7 @@ export const AuthPage: React.FC = () => {
             <button
               type="button"
               onClick={handleGoogleOAuth}
-              className={`w-full py-2.5 px-3 rounded-xl border text-xs font-medium flex items-center justify-center gap-2.5 transition-all cursor-pointer ${
-                isLight
-                  ? 'bg-[#EAF0FA] hover:bg-[#D6E3F8] border-[#C7D6EE] hover:border-[#2563EB] text-[#06080D]'
-                  : 'bg-[#101E3A] hover:bg-[#162952] border-[#1D3566] hover:border-[#2563EB] text-[#F4F7FB]'
-              }`}
+              className="w-full py-2.5 px-3 rounded-xl border text-xs font-medium flex items-center justify-center gap-2.5 transition-all cursor-pointer bg-[#F8F9FB] hover:bg-[#ECEEF2] border-[#D8DEE8] text-[#1A2230] dark:bg-[#1D2332] dark:hover:bg-[#252C3D] dark:border-[#293244] dark:text-[#E6E8EE]"
             >
               <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
                 <path
@@ -230,34 +211,32 @@ export const AuthPage: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-3 my-4">
-            <span className={`flex-1 h-px ${isLight ? 'bg-[#C7D6EE]' : 'bg-[#1D3566]'}`} />
-            <span className={`text-[11px] uppercase tracking-wider ${isLight ? 'text-[#64748B]' : 'text-[#66789C]'}`}>
-              Hoặc với Email & Mật khẩu
+            <span className="flex-1 h-px bg-[#D8DEE8] dark:bg-[#293244]" />
+            <span className="text-[11px] tracking-wide text-[#808B9F] dark:text-[#667287]">
+              Hoặc dùng Email & Mật khẩu
             </span>
-            <span className={`flex-1 h-px ${isLight ? 'bg-[#C7D6EE]' : 'bg-[#1D3566]'}`} />
+            <span className="flex-1 h-px bg-[#D8DEE8] dark:bg-[#293244]" />
           </div>
 
-          {/* Feedback messages */}
           {errorMsg && (
-            <div className="p-3 mb-4 rounded-xl bg-rose-950/40 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+            <div className="p-3 mb-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-300 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-500 dark:text-rose-400" />
               <span>{errorMsg}</span>
             </div>
           )}
 
           {successMsg && (
-            <div className="p-3 mb-4 rounded-xl bg-emerald-950/40 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2">
-              <CheckCircle className="w-4 h-4 shrink-0 text-emerald-400" />
+            <div className="p-3 mb-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-2">
+              <CheckCircle className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
               <span>{successMsg}</span>
             </div>
           )}
 
-          {/* Form */}
           <form onSubmit={handleSubmit} className="space-y-3.5">
             {authMode === 'register' && (
               <>
                 <div>
-                  <label className={`text-xs font-semibold block mb-1 ${isLight ? 'text-[#475569]' : 'text-[#9BAAC6]'}`}>
+                  <label className="text-xs font-semibold block mb-1 text-[#556074] dark:text-[#94A0B4]">
                     Họ và Tên
                   </label>
                   <div className="relative">
@@ -267,18 +246,14 @@ export const AuthPage: React.FC = () => {
                       placeholder="KTS Nguyễn Văn A"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      className={`w-full pl-9 pr-3 py-2.5 border rounded-xl text-xs focus:outline-none ${
-                        isLight
-                          ? 'bg-[#EAF0FA] border-[#C7D6EE] text-[#06080D] placeholder-[#64748B] focus:border-[#2563EB]'
-                          : 'bg-[#0A101E] border-[#1D3566] text-[#F4F7FB] placeholder-[#66789C] focus:border-[#2563EB]'
-                      }`}
+                      className="w-full pl-9 pr-3 py-2.5 border rounded-xl text-xs focus:outline-none bg-[#F8F9FB] dark:bg-[#12161F] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE] placeholder-[#808B9F] dark:placeholder-[#667287] focus:border-[#856E47] dark:focus:border-[#C2AC84]"
                     />
-                    <UserIcon className={`w-4 h-4 absolute left-3 top-3 ${isLight ? 'text-[#64748B]' : 'text-[#66789C]'}`} />
+                    <UserIcon className="w-4 h-4 absolute left-3 top-3 text-[#808B9F] dark:text-[#667287]" />
                   </div>
                 </div>
 
                 <div>
-                  <label className={`text-xs font-semibold block mb-1 ${isLight ? 'text-[#475569]' : 'text-[#9BAAC6]'}`}>
+                  <label className="text-xs font-semibold block mb-1 text-[#556074] dark:text-[#94A0B4]">
                     Số điện thoại
                   </label>
                   <div className="relative">
@@ -287,20 +262,16 @@ export const AuthPage: React.FC = () => {
                       placeholder="0901234567"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      className={`w-full pl-9 pr-3 py-2.5 border rounded-xl text-xs focus:outline-none ${
-                        isLight
-                          ? 'bg-[#EAF0FA] border-[#C7D6EE] text-[#06080D] placeholder-[#64748B] focus:border-[#2563EB]'
-                          : 'bg-[#0A101E] border-[#1D3566] text-[#F4F7FB] placeholder-[#66789C] focus:border-[#2563EB]'
-                      }`}
+                      className="w-full pl-9 pr-3 py-2.5 border rounded-xl text-xs focus:outline-none bg-[#F8F9FB] dark:bg-[#12161F] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE] placeholder-[#808B9F] dark:placeholder-[#667287] focus:border-[#856E47] dark:focus:border-[#C2AC84]"
                     />
-                    <Phone className={`w-4 h-4 absolute left-3 top-3 ${isLight ? 'text-[#64748B]' : 'text-[#66789C]'}`} />
+                    <Phone className="w-4 h-4 absolute left-3 top-3 text-[#808B9F] dark:text-[#667287]" />
                   </div>
                 </div>
               </>
             )}
 
             <div>
-              <label className={`text-xs font-semibold block mb-1 ${isLight ? 'text-[#475569]' : 'text-[#9BAAC6]'}`}>
+              <label className="text-xs font-semibold block mb-1 text-[#556074] dark:text-[#94A0B4]">
                 Email
               </label>
               <div className="relative">
@@ -310,18 +281,14 @@ export const AuthPage: React.FC = () => {
                   placeholder="name@company.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className={`w-full pl-9 pr-3 py-2.5 border rounded-xl text-xs focus:outline-none ${
-                    isLight
-                      ? 'bg-[#EAF0FA] border-[#C7D6EE] text-[#06080D] placeholder-[#64748B] focus:border-[#2563EB]'
-                      : 'bg-[#0A101E] border-[#1D3566] text-[#F4F7FB] placeholder-[#66789C] focus:border-[#2563EB]'
-                  }`}
+                  className="w-full pl-9 pr-3 py-2.5 border rounded-xl text-xs focus:outline-none bg-[#F8F9FB] dark:bg-[#12161F] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE] placeholder-[#808B9F] dark:placeholder-[#667287] focus:border-[#856E47] dark:focus:border-[#C2AC84]"
                 />
-                <Mail className={`w-4 h-4 absolute left-3 top-3 ${isLight ? 'text-[#64748B]' : 'text-[#66789C]'}`} />
+                <Mail className="w-4 h-4 absolute left-3 top-3 text-[#808B9F] dark:text-[#667287]" />
               </div>
             </div>
 
             <div>
-              <label className={`text-xs font-semibold block mb-1 ${isLight ? 'text-[#475569]' : 'text-[#9BAAC6]'}`}>
+              <label className="text-xs font-semibold block mb-1 text-[#556074] dark:text-[#94A0B4]">
                 Mật khẩu
               </label>
               <div className="relative">
@@ -332,24 +299,20 @@ export const AuthPage: React.FC = () => {
                   placeholder="Tối thiểu 6 ký tự"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  className={`w-full pl-9 pr-3 py-2.5 border rounded-xl text-xs focus:outline-none ${
-                    isLight
-                      ? 'bg-[#EAF0FA] border-[#C7D6EE] text-[#06080D] placeholder-[#64748B] focus:border-[#2563EB]'
-                      : 'bg-[#0A101E] border-[#1D3566] text-[#F4F7FB] placeholder-[#66789C] focus:border-[#2563EB]'
-                  }`}
+                  className="w-full pl-9 pr-3 py-2.5 border rounded-xl text-xs focus:outline-none bg-[#F8F9FB] dark:bg-[#12161F] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE] placeholder-[#808B9F] dark:placeholder-[#667287] focus:border-[#856E47] dark:focus:border-[#C2AC84]"
                 />
-                <Lock className={`w-4 h-4 absolute left-3 top-3 ${isLight ? 'text-[#64748B]' : 'text-[#66789C]'}`} />
+                <Lock className="w-4 h-4 absolute left-3 top-3 text-[#808B9F] dark:text-[#667287]" />
               </div>
             </div>
 
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full py-3.5 rounded-xl bg-[#A3E635] hover:bg-[#BEF264] text-[#06080D] font-bold text-xs shadow-lg shadow-[#A3E635]/20 transition-all cursor-pointer mt-4 flex items-center justify-center gap-2"
+              className="w-full py-3 rounded-xl bg-[#242D3E] hover:bg-[#1B2230] text-[#F8F6F1] dark:bg-[#C2AC84] dark:hover:bg-[#CEBA95] dark:text-[#141821] font-bold text-xs shadow-sm transition-all cursor-pointer mt-4 flex items-center justify-center gap-2"
             >
               {isLoading ? (
                 <>
-                  <span className="w-4 h-4 border-2 border-[#06080D] border-t-transparent rounded-full animate-spin" />
+                  <span className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
                   <span>Đang xử lý...</span>
                 </>
               ) : authMode === 'register' ? (

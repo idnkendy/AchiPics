@@ -4,37 +4,37 @@
 
 @layer base {
   :root {
-    /* ═══ DEEP NAVY + IVORY PALETTE ═══ */
-    --ivory-100: #F6F0E2;
-    --ivory-200: #EDE2C8;
-    --ivory-300: #E4D5B2;
-    --ivory-400: #DDCDA8;
-    --ivory-500: #D9C9A3;
-    --ivory-600: #BFAE85;
-    --ivory-700: #9C8C66;
+    /* ═══ CALM ARCHITECTURAL CHARCOAL-SLATE + MUTED SANDSTONE (DARK) ═══ */
+    --sand-100: #EFE8DA;
+    --sand-200: #DFCCA6;
+    --sand-300: #CEBA95;
+    --sand-400: #C2AC84;
+    --sand-500: #A89066;
+    --sand-600: #856E47;
+    --sand-700: #6B5736;
 
-    --bg-primary: #0E1726;
-    --bg-elevated: #121D30;
-    --bg-card: #16213A;
-    --bg-hover: #1C2944;
-    --bg-subtle: #111B2D;
+    --bg-primary: #12161F;
+    --bg-elevated: #181D29;
+    --bg-card: #1D2332;
+    --bg-hover: #252C3D;
+    --bg-subtle: #151A25;
 
-    --border-primary: #24304A;
-    --border-subtle: #1C2740;
-    --border-accent: #2E3B58;
+    --border-primary: #293244;
+    --border-subtle: #202838;
+    --border-accent: #364158;
 
-    --text-primary: #F1ECE2;
-    --text-secondary: #9AA3B5;
-    --text-tertiary: #646E84;
-    --text-accent: var(--ivory-400);
+    --text-primary: #E6E8EE;
+    --text-secondary: #94A0B4;
+    --text-tertiary: #667287;
+    --text-accent: var(--sand-200);
 
-    --accent: var(--ivory-500);
-    --accent-hover: var(--ivory-300);
-    --accent-muted: rgba(217, 201, 163, 0.10);
-    --accent-border: rgba(217, 201, 163, 0.25);
-    --accent-glow: rgba(217, 201, 163, 0.06);
-    --on-accent: #0E1726;
-    --header-bg: rgba(14, 23, 38, 0.85);
+    --accent: var(--sand-400);
+    --accent-hover: var(--sand-300);
+    --accent-muted: rgba(194, 172, 132, 0.12);
+    --accent-border: rgba(194, 172, 132, 0.30);
+    --accent-glow: rgba(194, 172, 132, 0.06);
+    --on-accent: #141821;
+    --header-bg: rgba(18, 22, 31, 0.90);
 
     --header-h: 64px;
     --nav-h: 48px;
@@ -42,22 +42,23 @@
   }
 
   html.light, :root.light {
-    --bg-primary: #F8F5EE;
+    /* ═══ CALM ARCHITECTURAL PAPER + WARM STONE (LIGHT) ═══ */
+    --bg-primary: #F3F4F6;
     --bg-elevated: #FFFFFF;
     --bg-card: #FFFFFF;
-    --bg-hover: #EFE8D8;
-    --bg-subtle: #FAF7F0;
+    --bg-hover: #E6E9F0;
+    --bg-subtle: #ECEEF2;
 
-    --border-primary: #E2D9C8;
-    --border-subtle: #ECE5D8;
-    --border-accent: #D9C9A3;
+    --border-primary: #D8DEE8;
+    --border-subtle: #E5E9F0;
+    --border-accent: #BFA880;
 
-    --text-primary: #121D30;
-    --text-secondary: #57657E;
-    --text-tertiary: #8792A6;
-    --text-accent: #8E733D;
+    --text-primary: #1A2230;
+    --text-secondary: #556074;
+    --text-tertiary: #808B9F;
+    --text-accent: #7E6439;
 
-    --header-bg: rgba(248, 245, 238, 0.90);
+    --header-bg: rgba(255, 255, 255, 0.92);
   }
 
   body {
@@ -86,7 +87,7 @@
   font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
 }
 
-/* Custom scrollbars */
+/* Subtle eye-friendly scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -95,17 +96,17 @@
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(217, 201, 163, 0.28);
+  background: rgba(148, 160, 180, 0.28);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(217, 201, 163, 0.5);
+  background: rgba(148, 160, 180, 0.48);
 }
 
 /* Keyframes */
 @keyframes subtlePulse {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
+  50% { opacity: 0.45; }
 }
 
 @keyframes shimmerSweep {
@@ -126,33 +127,33 @@
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, transparent, rgba(217, 201, 163, 0.22), transparent);
+  background: linear-gradient(90deg, transparent, rgba(194, 172, 132, 0.16), transparent);
   animation: shimmerSweep 1.5s infinite;
 }
 
-/* Ivory Gradients & Buttons */
+/* Muted Sandstone Gradients & Buttons */
 .gradient-ivory {
-  background: linear-gradient(135deg, #D9C9A3 0%, #EDE2C8 100%);
+  background: linear-gradient(135deg, #B8A078 0%, #CBB792 100%);
 }
 
 .btn-solid-ivory {
-  background: #F1ECE2;
-  color: #0E1726;
+  background: #E6E8EE;
+  color: #141821;
   font-weight: 600;
   transition: all 0.2s ease;
 }
 .btn-solid-ivory:hover {
-  opacity: 0.9;
+  opacity: 0.92;
   transform: translateY(-1px);
 }
 
 .btn-accent-ivory {
-  background: #D9C9A3;
-  color: #0E1726;
+  background: #C2AC84;
+  color: #141821;
   font-weight: 600;
   transition: all 0.2s ease;
 }
 .btn-accent-ivory:hover {
-  background: #EDE2C8;
+  background: #CEBA95;
   transform: translateY(-1px);
 }

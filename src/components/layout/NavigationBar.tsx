@@ -86,7 +86,7 @@ export const NavigationBar: React.FC = () => {
           {/* Left: Circular Home Button */}
           <button
             onClick={() => setActiveRoute('/')}
-            className="pointer-events-auto w-9 h-9 rounded-full flex items-center justify-center backdrop-blur-md border transition-all cursor-pointer shadow-sm bg-[#FFFFFF]/90 dark:bg-[#121D30]/90 hover:bg-[#F0EAE0] dark:hover:bg-[#1C2944] border-[#E2D9C8] dark:border-[#24304A] text-[#57657E] dark:text-[#9AA3B5] hover:text-[#121D30] dark:hover:text-[#F1ECE2]"
+            className="pointer-events-auto w-9 h-9 rounded-full flex items-center justify-center backdrop-blur-md border transition-colors cursor-pointer shadow-xs bg-[#FFFFFF]/92 dark:bg-[#181D29]/92 hover:bg-[#E6E9F0] dark:hover:bg-[#252C3D] border-[#D8DEE8] dark:border-[#293244] text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE]"
             title="Về Trang Chủ"
             aria-label="Home"
           >
@@ -94,20 +94,20 @@ export const NavigationBar: React.FC = () => {
           </button>
 
           {/* Center: Floating Pill Navigation Container */}
-          <div className="pointer-events-auto hidden sm:flex items-center gap-0.5 p-1 rounded-full backdrop-blur-md border shadow-md bg-[#FFFFFF]/90 dark:bg-[#121D30]/90 border-[#E2D9C8] dark:border-[#24304A]">
+          <div className="pointer-events-auto hidden sm:flex items-center gap-0.5 p-1 rounded-full backdrop-blur-md border shadow-sm bg-[#FFFFFF]/95 dark:bg-[#181D29]/95 border-[#D8DEE8] dark:border-[#293244]">
             {mainTools.map((tool, idx) => {
               const isActive = activeMainTool === tool.id && !activeExtendedTool && activeRoute === '/image';
               return (
                 <React.Fragment key={tool.id}>
                   {idx > 0 && (
-                    <span className="w-px h-3.5 my-auto mx-0.5 bg-[#E2D9C8] dark:bg-[#24304A]" />
+                    <span className="w-px h-3.5 my-auto mx-0.5 bg-[#E5E9F0] dark:bg-[#293244]" />
                   )}
                   <button
                     onClick={() => handleToolSelect(tool.id)}
-                    className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs rounded-full transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`flex items-center gap-1.5 px-3.5 py-1.5 text-xs rounded-full transition-colors duration-200 cursor-pointer whitespace-nowrap shrink-0 border ${
                       isActive
-                        ? 'bg-gradient-to-r from-[#D9C9A3] to-[#EDE2C8] text-[#0E1726] font-bold shadow-xs'
-                        : 'text-[#57657E] dark:text-[#9AA3B5] hover:text-[#121D30] dark:hover:text-[#F1ECE2] hover:bg-[#F0EAE0] dark:hover:bg-[#1C2944] font-medium'
+                        ? 'bg-[#242D3E] text-[#F8F6F1] border-[#242D3E] dark:bg-[#273044] dark:text-[#DFCCA6] dark:border-[#C2AC84]/35 font-semibold shadow-2xs'
+                        : 'border-transparent text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE] hover:bg-[#ECEEF2] dark:hover:bg-[#1D2332] font-medium'
                     }`}
                   >
                     <span className="material-symbols-outlined text-[16px]">{tool.icon}</span>
@@ -117,16 +117,16 @@ export const NavigationBar: React.FC = () => {
               );
             })}
 
-            <span className="w-px h-3.5 my-auto mx-0.5 bg-[#E2D9C8] dark:bg-[#24304A]" />
+            <span className="w-px h-3.5 my-auto mx-0.5 bg-[#E5E9F0] dark:bg-[#293244]" />
 
             {/* Extended Tools Dropdown */}
             <div className="relative" ref={dropdownRef}>
               <button
                 onClick={() => setIsExtendedDropdownOpen(!isExtendedDropdownOpen)}
-                className={`flex items-center gap-1 px-3.5 py-1.5 text-xs rounded-full transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                className={`flex items-center gap-1 px-3.5 py-1.5 text-xs rounded-full transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
                   activeExtendedTool
-                    ? 'bg-gradient-to-r from-[#D9C9A3] to-[#EDE2C8] text-[#0E1726] font-bold shadow-xs'
-                    : 'text-[#57657E] dark:text-[#9AA3B5] hover:text-[#121D30] dark:hover:text-[#F1ECE2] hover:bg-[#F0EAE0] dark:hover:bg-[#1C2944] font-medium'
+                    ? 'bg-[#242D3E] text-[#F8F6F1] border-[#242D3E] dark:bg-[#273044] dark:text-[#DFCCA6] dark:border-[#C2AC84]/35 font-semibold shadow-2xs'
+                    : 'border-transparent text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE] hover:bg-[#ECEEF2] dark:hover:bg-[#1D2332] font-medium'
                 }`}
               >
                 <span>{t('navExtended')}</span>
@@ -140,9 +140,9 @@ export const NavigationBar: React.FC = () => {
               </button>
 
               {isExtendedDropdownOpen && (
-                <div className="absolute left-1/2 -translate-x-1/2 mt-2 w-64 border rounded-2xl shadow-2xl p-2 z-50 bg-[#FFFFFF] dark:bg-[#121D30] border-[#E2D9C8] dark:border-[#24304A] text-[#121D30] dark:text-[#F1ECE2]">
-                  <div className="px-3 py-1.5 border-b border-[#E2D9C8] dark:border-[#24304A] mb-1">
-                    <p className="text-[11px] font-bold text-[#8E733D] dark:text-[#DDCDA8]">
+                <div className="absolute left-1/2 -translate-x-1/2 mt-2 w-64 border rounded-2xl shadow-2xl p-2 z-50 bg-[#FFFFFF] dark:bg-[#181D29] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE]">
+                  <div className="px-3 py-1.5 border-b border-[#E5E9F0] dark:border-[#293244] mb-1">
+                    <p className="text-[11px] font-bold text-[#7E6439] dark:text-[#DFCCA6]">
                       Công cụ mở rộng AI
                     </p>
                   </div>
@@ -155,9 +155,9 @@ export const NavigationBar: React.FC = () => {
                           setActiveExtendedTool(ext.id);
                           setIsExtendedDropdownOpen(false);
                         }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-left rounded-xl hover:bg-[#F0EAE0] dark:hover:bg-[#1C2944] transition-colors cursor-pointer"
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-left rounded-xl hover:bg-[#ECEEF2] dark:hover:bg-[#252C3D] transition-colors cursor-pointer"
                       >
-                        <span className="material-symbols-outlined text-[16px] text-[#8E733D] dark:text-[#DDCDA8]">
+                        <span className="material-symbols-outlined text-[16px] text-[#7E6439] dark:text-[#DFCCA6]">
                           {ext.icon}
                         </span>
                         <span>{ext.label}</span>
@@ -172,10 +172,10 @@ export const NavigationBar: React.FC = () => {
           {/* Right: Pill History */}
           <button
             onClick={() => setActiveRoute('/history')}
-            className={`pointer-events-auto flex items-center gap-1.5 px-3.5 py-1.5 text-xs rounded-full backdrop-blur-md border transition-all cursor-pointer shadow-sm whitespace-nowrap shrink-0 ${
+            className={`pointer-events-auto flex items-center gap-1.5 px-3.5 py-1.5 text-xs rounded-full backdrop-blur-md border transition-colors cursor-pointer shadow-xs whitespace-nowrap shrink-0 ${
               activeRoute === '/history'
-                ? 'bg-gradient-to-r from-[#D9C9A3] to-[#EDE2C8] text-[#0E1726] font-bold border-[#D9C9A3]'
-                : 'bg-[#FFFFFF]/90 dark:bg-[#121D30]/90 hover:bg-[#F0EAE0] dark:hover:bg-[#1C2944] border-[#E2D9C8] dark:border-[#24304A] text-[#57657E] dark:text-[#9AA3B5] hover:text-[#121D30] dark:hover:text-[#F1ECE2] font-medium'
+                ? 'bg-[#242D3E] text-[#F8F6F1] border-[#242D3E] dark:bg-[#273044] dark:text-[#DFCCA6] dark:border-[#C2AC84]/35 font-semibold'
+                : 'bg-[#FFFFFF]/92 dark:bg-[#181D29]/92 hover:bg-[#E6E9F0] dark:hover:bg-[#252C3D] border-[#D8DEE8] dark:border-[#293244] text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE] font-medium'
             }`}
             title="Lịch Sử Tạo Ảnh"
           >
@@ -187,25 +187,25 @@ export const NavigationBar: React.FC = () => {
 
       {/* Mobile Tools Drawer */}
       {isMobileMenuOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex flex-col justify-end">
-          <div className="bg-[#FFFFFF] dark:bg-[#121D30] border-t border-[#E2D9C8] dark:border-[#24304A] rounded-t-3xl p-6 max-h-[85vh] overflow-y-auto space-y-6 text-[#121D30] dark:text-[#F1ECE2]">
-            <div className="flex items-center justify-between pb-3 border-b border-[#E2D9C8] dark:border-[#24304A]">
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex flex-col justify-end">
+          <div className="bg-[#FFFFFF] dark:bg-[#181D29] border-t border-[#D8DEE8] dark:border-[#293244] rounded-t-3xl p-6 max-h-[85vh] overflow-y-auto space-y-6 text-[#1A2230] dark:text-[#E6E8EE]">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E5E9F0] dark:border-[#293244]">
               <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#D9C9A3] to-[#EDE2C8] flex items-center justify-center text-[#0E1726] font-bold text-xs">
+                <div className="w-7 h-7 rounded-lg bg-[#242D3E] dark:bg-[#C2AC84] flex items-center justify-center text-[#DFCCA6] dark:text-[#141821] font-bold text-xs">
                   A
                 </div>
                 <h3 className="text-base font-bold">Công Cụ AchiPics</h3>
               </div>
               <button
                 onClick={() => setIsMobileMenuOpen(false)}
-                className="p-1.5 rounded-full text-[#57657E] dark:text-[#9AA3B5] hover:bg-[#F0EAE0] dark:hover:bg-[#1C2944]"
+                className="p-1.5 rounded-full text-[#556074] dark:text-[#94A0B4] hover:bg-[#ECEEF2] dark:hover:bg-[#252C3D]"
               >
                 <span className="material-symbols-outlined text-[20px]">close</span>
               </button>
             </div>
 
             <div className="space-y-1">
-              <p className="text-[11px] font-bold text-[#8E733D] dark:text-[#DDCDA8] px-2 mb-2">
+              <p className="text-[11px] font-bold text-[#7E6439] dark:text-[#DFCCA6] px-2 mb-2">
                 Công cụ chính
               </p>
               {mainTools.map((tool) => {
@@ -217,10 +217,10 @@ export const NavigationBar: React.FC = () => {
                       handleToolSelect(tool.id);
                       setIsMobileMenuOpen(false);
                     }}
-                    className={`w-full flex items-center justify-between p-3 rounded-xl text-sm font-medium transition-all ${
+                    className={`w-full flex items-center justify-between p-3 rounded-xl text-sm font-medium transition-colors border ${
                       isActive
-                        ? 'bg-gradient-to-r from-[#D9C9A3] to-[#EDE2C8] text-[#0E1726] font-bold shadow-sm'
-                        : 'text-[#57657E] dark:text-[#9AA3B5] hover:bg-[#F0EAE0] dark:hover:bg-[#16213A]'
+                        ? 'bg-[#242D3E] text-[#F8F6F1] border-[#242D3E] dark:bg-[#273044] dark:text-[#DFCCA6] dark:border-[#C2AC84]/35 font-semibold'
+                        : 'border-transparent text-[#556074] dark:text-[#94A0B4] hover:bg-[#ECEEF2] dark:hover:bg-[#1D2332]'
                     }`}
                   >
                     <div className="flex items-center gap-3">
@@ -235,15 +235,15 @@ export const NavigationBar: React.FC = () => {
               })}
             </div>
 
-            <div className="pt-3 border-t border-[#E2D9C8] dark:border-[#24304A] space-y-2">
+            <div className="pt-3 border-t border-[#E5E9F0] dark:border-[#293244] space-y-2">
               <button
                 onClick={() => {
                   setActiveRoute('/history');
                   setIsMobileMenuOpen(false);
                 }}
-                className="w-full flex items-center gap-3 p-3 rounded-xl bg-[#F0EAE0] dark:bg-[#16213A] text-sm font-medium"
+                className="w-full flex items-center gap-3 p-3 rounded-xl bg-[#F4F5F7] dark:bg-[#1D2332] text-sm font-medium"
               >
-                <span className="material-symbols-outlined text-[18px] text-[#8E733D] dark:text-[#DDCDA8]">
+                <span className="material-symbols-outlined text-[18px] text-[#7E6439] dark:text-[#DFCCA6]">
                   history
                 </span>
                 <span>{t('navHistory')}</span>
@@ -253,9 +253,9 @@ export const NavigationBar: React.FC = () => {
                   setActiveRoute('/pricing');
                   setIsMobileMenuOpen(false);
                 }}
-                className="w-full flex items-center gap-3 p-3 rounded-xl bg-[#F0EAE0] dark:bg-[#16213A] text-sm font-medium"
+                className="w-full flex items-center gap-3 p-3 rounded-xl bg-[#F4F5F7] dark:bg-[#1D2332] text-sm font-medium"
               >
-                <span className="material-symbols-outlined text-[18px] text-[#8E733D] dark:text-[#DDCDA8]">
+                <span className="material-symbols-outlined text-[18px] text-[#7E6439] dark:text-[#DFCCA6]">
                   payments
                 </span>
                 <span>{t('navPricing')}</span>
