@@ -428,12 +428,13 @@ export function useImageGeneration() {
                 );
                 addHistoryItem({
                   id: `${input.toolId}-${slot.jobId}`,
+                  jobId: slot.jobId,
                   tool: input.toolId,
                   toolName: input.toolName,
                   prompt: trimmedPrompt,
                   resultImage: permanentUrl,
                   originalImage: input.sourceImage || undefined,
-                  createdAt: new Date().toLocaleString('vi-VN'),
+                  createdAt: new Date().toISOString(),
                   isFavorite: false,
                   aspectRatio: input.aspectRatio,
                   style: input.styleLabel,
