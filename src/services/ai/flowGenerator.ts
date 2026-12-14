@@ -62,7 +62,6 @@ export interface GenerateFlowImageParams {
   seed?: number;
   signal?: AbortSignal;
   onStatusChange?: (stageText: string) => void;
-  onUsageLogId?: (usageLogId: string) => void;
 }
 
 export interface GeneratedImageResult {
@@ -365,19 +364,11 @@ export async function generateFlowImage(
         continue;
       }
 
-      if (err?.payload?.refunded !== undefined) {
-        (err as any).backendRefunded = Boolean(err.payload.refunded);
-      }
-      if (err?.payload?.usageLogId) {
-        (err as any).usageLogId = err.payload.usageLogId;
-      }
-
       throw err;
     }
 
     if (createRes.usageLogId) {
       currentUsageLogId = createRes.usageLogId;
-      params.onUsageLogId?.(createRes.usageLogId);
     }
 
     const provider = String(createRes.provider || 'plenxapi').toLowerCase();

@@ -34,12 +34,12 @@ const WORKER_API_KEYS_CONFIG = {
   SUPABASE_SERVICE_ROLE_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhkaWVpbWpmeGJ1b2tubnRvb25uIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc5MTEzMzQwOCwiZXhwIjoyMTA2NzA5NDA4fQ.0y6GAoui4Qg7LaPTACGHit108rLGYO4SrZi4tVYtHts',
 
   // --- 6 Upstream AI Image Providers (cấu hình qua Cloudflare Worker Secrets / .env) ---
-  PLENXAPI_API_KEY: 'plx_live_nmlJN4qh5q7UdbKCwA70dSpNezPQw4TM',     // Provider 1: PlenxAPI (https://api.plenxapi.com/v1/flow)
-  NANOPICS_V3_AUTH: 'nano_eDG8qsPt3Jj9syxNDz72ysHfR1wl576GT2OxqrgCG48F5Svm3uvE8gNN8k8XDRds',     // Provider 2: Nanopics V3 (https://flow-api.nanoai.pics/api/v3)
+  PLENXAPI_API_KEY: '',     // Provider 1: PlenxAPI (https://api.plenxapi.com/v1/flow)
+  NANOPICS_V3_AUTH: '',     // Provider 2: Nanopics V3 (https://flow-api.nanoai.pics/api/v3)
   HHTECH_API_KEY: '',       // Provider 3: HHTech Sync Fast-Path (https://hhtechapi.com/v1/images)
   OPENAI_API_KEY: '',       // Provider 4: OpenAI Direct & Fallback GPT (https://api.openai.com/v1/images)
   TRAMSANGTAO_API_KEY: '',  // Provider 5: Trạm Sáng Tạo (https://api.tramsangtao.com/v1)
-  PLENXAI_API_KEY: 'pk_8IQ9TCvjhbwBh3OJndNsgpjm6NCf6ofmr5c_TPYuZDxl3a9_',      // Provider 6: PlenxAI (chuỗi nhiều key cách nhau bằng dấu phẩy hoặc mảng key)
+  PLENXAI_API_KEY: '',      // Provider 6: PlenxAI (chuỗi nhiều key cách nhau bằng dấu phẩy hoặc mảng key)
 
   // --- Security & CORS ---
   ALLOWED_ORIGINS:
@@ -511,55 +511,10 @@ async function saveAuthUsage(env, usageLogId, userId) {
   return kvPutText(env, `auth_usage:${usageLogId}`, userId, TTL_1H);
 }
 
-async function verifyAuthUsageInSupabase(env, usageLogId, userId, minCost = 0) {
-  const { url, serviceKey } = getSupabaseEnv(env);
-  if (!url || !serviceKey || !isValidUuid(usageLogId) || !isValidUuid(userId)) {
-    return false;
-  }
-
-  try {
-    const query = `id=eq.${encodeURIComponent(usageLogId)}&user_id=eq.${encodeURIComponent(
-      userId
-    )}&refunded=eq.false&select=id,cost,created_at`;
-    const res = await fetch(`${url}/rest/v1/credit_logs?${query}`, {
-      headers: serviceHeaders(env),
-    });
-    if (!res.ok) return false;
-    const rows = await res.json();
-    const log = Array.isArray(rows) ? rows[0] : null;
-    if (!log) return false;
-
-    const rawCost = Number(log.cost || 0);
-    const deductedAmount = rawCost < 0 ? Math.abs(rawCost) : 0;
-    if (deductedAmount <= 0 || deductedAmount < Number(minCost || 0)) {
-      return false;
-    }
-
-    const createdMs = new Date(log.created_at).getTime();
-    if (Number.isFinite(createdMs) && Date.now() - createdMs > TTL_24H * 1000) {
-      return false;
-    }
-
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function verifyAuthUsage(env, usageLogId, userId, minCost = 0) {
+async function verifyAuthUsage(env, usageLogId, userId) {
   if (!usageLogId || !userId) return false;
   const storedUserId = await kvGetText(env, `auth_usage:${usageLogId}`);
-  if (storedUserId === userId) {
-    return true;
-  }
-
-  // Strongly-consistent fallback via Supabase credit_logs (handles unbound FLOW_KV or KV eventual consistency)
-  const validInDb = await verifyAuthUsageInSupabase(env, usageLogId, userId, minCost);
-  if (validInDb) {
-    await saveAuthUsage(env, usageLogId, userId);
-    return true;
-  }
-  return false;
+  return storedUserId === userId;
 }
 
 async function checkAndIncrementFreeUpscale(env, jobId, maxFreeAttempts = 2) {
@@ -774,9 +729,8 @@ async function isPaidJobOwnedBy(env, jobId, userId, minCost = 0) {
     if (!res.ok) return false;
     const rows = await res.json();
     const job = Array.isArray(rows) ? rows[0] : null;
-    if (!job || !job.usage_log_id) return false;
-    if (Number(job.cost || 0) < Number(minCost || 0)) return false;
-    return verifyAuthUsageInSupabase(env, job.usage_log_id, userId, minCost);
+    if (!job) return false;
+    return Boolean(job.usage_log_id) && Number(job.cost || 0) >= Number(minCost || 0);
   } catch {
     return false;
   }
@@ -2288,10 +2242,7 @@ async function handleFlowCreate(request, env, user, body) {
   let usageLogId = body.usageLogId || null;
 
   if (body.skipDeduction === true) {
-    let validAuth = await verifyAuthUsage(env, usageLogId, user.id, cost);
-    if (!validAuth && body.jobId) {
-      validAuth = await isPaidJobOwnedBy(env, body.jobId, user.id, cost);
-    }
+    const validAuth = await verifyAuthUsage(env, usageLogId, user.id);
     if (!validAuth) {
       return errorResponse(
         request,
@@ -2349,52 +2300,30 @@ async function handleFlowCreate(request, env, user, body) {
   try {
     if (selectedProvider === 'plenxapi') {
       const accounts = await getAllAccounts(env, false, 'image');
-      if (accounts.length === 0 && !body.forceProvider && getPlenxAiKeyPool(env).length > 0) {
-        if (body.jobId) {
-          await appendJobWarning(
-            env,
-            body.jobId,
-            '[Fallback] Không có tài khoản video_accounts khả dụng cho PlenxAPI, tự động chuyển sang PlenxAI.'
-          );
+      providerResult = await executeWithFailover(
+        env,
+        accounts,
+        'plenxApiFlowGenerate',
+        (acc) => plenxApiFlowGenerate(env, acc, commonParams),
+        {
+          jobId: body.jobId || null,
+          failedAccountIds: body.failedAccountIds || [],
+          isPlenxApi: true,
         }
-        providerResult = await plenxAiGenerateImage(env, commonParams);
-      } else {
-        providerResult = await executeWithFailover(
-          env,
-          accounts,
-          'plenxApiFlowGenerate',
-          (acc) => plenxApiFlowGenerate(env, acc, commonParams),
-          {
-            jobId: body.jobId || null,
-            failedAccountIds: body.failedAccountIds || [],
-            isPlenxApi: true,
-          }
-        );
-      }
+      );
     } else if (selectedProvider === 'nanopics') {
       const accounts = await getAllAccounts(env, false, 'image');
-      if (accounts.length === 0 && !body.forceProvider && getPlenxAiKeyPool(env).length > 0) {
-        if (body.jobId) {
-          await appendJobWarning(
-            env,
-            body.jobId,
-            '[Fallback] Không có tài khoản video_accounts khả dụng cho Nanopics, tự động chuyển sang PlenxAI.'
-          );
+      providerResult = await executeWithFailover(
+        env,
+        accounts,
+        'triggerFlowMediaCreate',
+        (acc) => triggerFlowMediaCreate(env, acc, commonParams),
+        {
+          jobId: body.jobId || null,
+          failedAccountIds: body.failedAccountIds || [],
+          isPlenxApi: false,
         }
-        providerResult = await plenxAiGenerateImage(env, commonParams);
-      } else {
-        providerResult = await executeWithFailover(
-          env,
-          accounts,
-          'triggerFlowMediaCreate',
-          (acc) => triggerFlowMediaCreate(env, acc, commonParams),
-          {
-            jobId: body.jobId || null,
-            failedAccountIds: body.failedAccountIds || [],
-            isPlenxApi: false,
-          }
-        );
-      }
+      );
     } else if (selectedProvider === 'hhtech') {
       providerResult = await hhtechSyncGenerate(env, commonParams);
     } else if (selectedProvider === 'openai') {
@@ -2436,12 +2365,10 @@ async function handleFlowCreate(request, env, user, body) {
       refundedNow = Boolean(refRes.success);
     }
 
-    const upstreamStatus = Number(err?.status || 502);
-    const httpStatus = upstreamStatus === 401 || upstreamStatus === 403 ? 502 : upstreamStatus;
+    const status = Number(err?.status || 502);
     const retryable = isRetryableUpstreamError(err, selectedProvider === 'plenxapi');
-    return errorResponse(request, env, err?.message || 'Lỗi kết nối provider tạo ảnh.', httpStatus, {
+    return errorResponse(request, env, err?.message || 'Lỗi kết nối provider tạo ảnh.', status, {
       provider: selectedProvider,
-      upstreamStatus,
       isRetryable: retryable,
       code: retryable ? 'retry_needed' : 'GENERATION_FAILED',
       refunded: refundedNow,
@@ -2626,7 +2553,7 @@ async function handleFlowUpscale(request, env, user, body) {
   const upscaleCost = Number(body.cost || (targetResolution.includes('4K') ? 30 : 20));
 
   if (body.skipDeduction === true) {
-    let authorized = await verifyAuthUsage(env, usageLogId, user.id, upscaleCost);
+    let authorized = await verifyAuthUsage(env, usageLogId, user.id);
     if (!authorized && jobId) {
       const ownsPaidJob = await isPaidJobOwnedBy(env, jobId, user.id, upscaleCost);
       if (ownsPaidJob) {
@@ -2725,14 +2652,11 @@ async function handleFlowUpscale(request, env, user, body) {
     if (jobId) {
       await appendJobWarning(env, jobId, `[Upscale Warning] ${err?.message || 'Upscale lỗi'}`);
     }
-    const upstreamStatus = Number(err?.status || 502);
-    const httpStatus = upstreamStatus === 401 || upstreamStatus === 403 ? 502 : upstreamStatus;
     return errorResponse(
       request,
       env,
       err?.message || 'Upscale ảnh thất bại.',
-      httpStatus,
-      { upstreamStatus }
+      Number(err?.status || 502)
     );
   }
 }
