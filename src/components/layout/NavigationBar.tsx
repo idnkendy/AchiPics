@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
-import { MainToolType } from '../../types';
+import { ExtendedToolType, MainToolType } from '../../types';
 
 export const NavigationBar: React.FC = () => {
   const {
@@ -57,14 +57,28 @@ export const NavigationBar: React.FC = () => {
     { id: 'editor', label: t('navEditor'), icon: 'edit' },
   ];
 
-  const extendedMenuItems = [
-    { id: 'rerender' as const, label: 'ReRender Phối Cảnh', icon: 'refresh' },
-    { id: 'text-to-image' as const, label: 'Text to Image (Prompt)', icon: 'text_fields' },
-    { id: 'image-to-image' as const, label: 'Image to Image Render', icon: 'layers' },
-    { id: 'upscale' as const, label: 'Upscale 4K Siêu Nét', icon: 'zoom_in' },
-    { id: 'relighting' as const, label: 'Thay Đổi Ánh Sáng', icon: 'wb_sunny' },
-    { id: 'inpaint' as const, label: 'Inpainting Thay Đổi Vật Thể', icon: 'brush' },
+  const extendedMenuItems: { id: ExtendedToolType; label: string; icon: string }[] = [
+    { id: 'rerender', label: 'ReRender Phối Cảnh', icon: 'refresh' },
+    { id: 'text-to-image', label: 'Text to Image (Prompt)', icon: 'text_fields' },
+    { id: 'image-to-image', label: 'Image to Image Render', icon: 'layers' },
+    { id: 'sketch-to-render', label: 'Phác Thảo Tay Sang 3D', icon: 'draw' },
+    { id: 'upscale', label: 'Upscale 4K Siêu Nét', icon: 'zoom_in' },
+    { id: 'relighting', label: 'Thay Đổi Ánh Sáng', icon: 'wb_sunny' },
+    { id: 'material-change', label: 'Đổi Vật Liệu Bề Mặt', icon: 'texture' },
+    { id: 'edit-by-note', label: 'Chỉnh Sửa Theo Ghi Chú', icon: 'edit_note' },
+    { id: 'real-estate-poster', label: 'Poster Bất Động Sản', icon: 'campaign' },
+    { id: 'drawing-generator', label: 'Bản Vẽ Kỹ Thuật CAD', icon: 'architecture' },
+    { id: 'image-analysis', label: 'Phân Tích Ảnh Kiến Trúc', icon: 'analytics' },
+    { id: 'prompt-suggester', label: 'Gợi Ý Prompt (Miễn phí)', icon: 'auto_fix_high' },
   ];
+
+  const handleExtendedSelect = (toolId: ExtendedToolType) => {
+    setActiveExtendedTool(toolId);
+    if (activeRoute !== '/image') {
+      setActiveRoute('/image');
+    }
+    setIsExtendedDropdownOpen(false);
+  };
 
   const handleToolSelect = (toolId: MainToolType) => {
     setActiveMainTool(toolId);
@@ -150,12 +164,12 @@ export const NavigationBar: React.FC = () => {
                     {extendedMenuItems.map((ext) => (
                       <button
                         key={ext.id}
-                        onClick={() => {
-                          setActiveRoute('/image');
-                          setActiveExtendedTool(ext.id);
-                          setIsExtendedDropdownOpen(false);
-                        }}
-                        className="w-full flex items-center gap-2.5 px-3 py-2 text-xs text-left rounded-xl hover:bg-[#ECEEF2] dark:hover:bg-[#252C3D] transition-colors cursor-pointer"
+                        onClick={() => handleExtendedSelect(ext.id)}
+                        className={`w-full flex items-center gap-2.5 px-3 py-2 text-xs text-left rounded-xl transition-colors cursor-pointer ${
+                          activeExtendedTool === ext.id
+                            ? 'bg-[#ECEEF2] dark:bg-[#273044] font-semibold'
+                            : 'hover:bg-[#ECEEF2] dark:hover:bg-[#252C3D]'
+                        }`}
                       >
                         <span className="material-symbols-outlined text-[16px] text-[#7E6439] dark:text-[#DFCCA6]">
                           {ext.icon}
@@ -233,6 +247,31 @@ export const NavigationBar: React.FC = () => {
                   </button>
                 );
               })}
+            </div>
+
+            <div className="space-y-1">
+              <p className="text-[11px] font-bold text-[#7E6439] dark:text-[#DFCCA6] px-2 mb-2">
+                Công cụ mở rộng AI
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {extendedMenuItems.map((ext) => (
+                  <button
+                    key={ext.id}
+                    onClick={() => {
+                      handleExtendedSelect(ext.id);
+                      setIsMobileMenuOpen(false);
+                    }}
+                    className={`flex items-center gap-2 p-2.5 rounded-xl text-xs text-left border transition-colors ${
+                      activeExtendedTool === ext.id
+                        ? 'bg-[#242D3E] text-[#F8F6F1] border-[#242D3E] dark:bg-[#273044] dark:text-[#DFCCA6] dark:border-[#C2AC84]/35 font-semibold'
+                        : 'border-[#E5E9F0] dark:border-[#293244] text-[#556074] dark:text-[#94A0B4] hover:bg-[#ECEEF2] dark:hover:bg-[#1D2332]'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[16px] shrink-0">{ext.icon}</span>
+                    <span className="leading-tight">{ext.label}</span>
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="pt-3 border-t border-[#E5E9F0] dark:border-[#293244] space-y-2">
