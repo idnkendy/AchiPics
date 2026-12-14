@@ -3,20 +3,30 @@ import { useApp } from '../../context/AppContext';
 import { HomepageHeader } from '../layout/HomepageHeader';
 import { Footer } from '../layout/Footer';
 import { BeforeAfterSlider } from '../common/BeforeAfterSlider';
-import { ARCH_ASSETS } from '../../data/mockAssets';
+import { ARCH_ASSETS, CAROUSEL_SLIDES } from '../../data/mockAssets';
+import { DEMO_IMAGES } from '../../data/demoImages';
+import { ExtendedToolType, MainToolType } from '../../types';
+
+type ServiceTarget =
+  | { kind: 'main'; tool: MainToolType }
+  | { kind: 'extended'; tool: ExtendedToolType };
 
 export const Homepage: React.FC = () => {
-  const { setActiveRoute, setActiveMainTool, theme } = useApp();
+  const { setActiveRoute, setActiveMainTool, setActiveExtendedTool, theme } = useApp();
   const isLight = theme === 'light';
 
-  // 3D Carousel State
-  const cImgs = [
-    'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=900&q=80',
-    'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=900&q=80',
-    'https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?w=900&q=80',
-    'https://images.unsplash.com/photo-1600566753086-00f18fb6b3ea?w=900&q=80',
-    'https://images.unsplash.com/photo-1613490493576-7fde63acd811?w=900&q=80',
-  ];
+  const openTool = (target: ServiceTarget) => {
+    if (target.kind === 'main') {
+      setActiveExtendedTool(null);
+      setActiveMainTool(target.tool);
+    } else {
+      setActiveExtendedTool(target.tool);
+    }
+    setActiveRoute('/image');
+  };
+
+  // 3D Carousel State (bundled showcase renders — no external hot-links)
+  const cImgs = CAROUSEL_SLIDES.map((slide) => slide.image);
 
   const [ci, setCi] = useState(0);
   const [isCarouselPaused, setIsCarouselPaused] = useState(false);
@@ -70,76 +80,76 @@ export const Homepage: React.FC = () => {
     return 'out';
   };
 
-  const srvs = [
+  const srvs: { t: string; ic: string; d: string; im: string; target: ServiceTarget }[] = [
     {
       t: 'Render Kiến Trúc',
       ic: 'apartment',
       d: 'Tạo ảnh render ngoại thất chất lượng cao từ ảnh chụp hoặc bản vẽ',
-      im: 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=500&q=80',
-      tool: 'render',
+      im: DEMO_IMAGES.villaTwilight,
+      target: { kind: 'main', tool: 'render' },
     },
     {
       t: 'Render Nội Thất',
       ic: 'chair',
       d: 'Không gian nội thất 15+ phong cách thiết kế',
-      im: 'https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?w=500&q=80',
-      tool: 'render',
+      im: DEMO_IMAGES.penthouseInterior,
+      target: { kind: 'main', tool: 'render' },
     },
     {
       t: 'Cải Tạo Không Gian',
       ic: 'home_work',
       d: 'Giữ kết cấu, thay đổi phong cách nội ngoại thất',
-      im: 'https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?w=500&q=80',
-      tool: 'renovation',
+      im: DEMO_IMAGES.renovationFacade,
+      target: { kind: 'main', tool: 'renovation' },
     },
     {
       t: 'Floor Plan 3D',
       ic: 'dashboard',
       d: 'Biến mặt bằng 2D thành render 3D thực tế',
-      im: 'https://images.unsplash.com/photo-1574362848149-11496d93a7c7?w=500&q=80',
-      tool: 'floorplan',
+      im: DEMO_IMAGES.floorplanIso,
+      target: { kind: 'main', tool: 'floorplan' },
     },
     {
       t: 'Poster BĐS',
       ic: 'campaign',
       d: 'Tạo poster marketing bất động sản chuyên nghiệp',
-      im: 'https://images.unsplash.com/photo-1560448204-e02f11c3d0e2?w=500&q=80',
-      tool: 'render',
+      im: DEMO_IMAGES.realEstatePoster,
+      target: { kind: 'extended', tool: 'real-estate-poster' },
     },
     {
       t: 'Bản Vẽ Kỹ Thuật',
       ic: 'architecture',
       d: 'Tạo bản vẽ mặt bằng, mặt đứng, mặt cắt',
-      im: 'https://images.unsplash.com/photo-1503387762-592deb58ef4e?w=500&q=80',
-      tool: 'render',
+      im: DEMO_IMAGES.elevationDrawing,
+      target: { kind: 'extended', tool: 'drawing-generator' },
     },
     {
       t: 'Phân Tích Ảnh',
       ic: 'analytics',
       d: 'AI phân tích phong cách, vật liệu, kết cấu',
-      im: 'https://images.unsplash.com/photo-1600607687644-aac4c3eac7f4?w=500&q=80',
-      tool: 'render',
+      im: DEMO_IMAGES.culturalFacade,
+      target: { kind: 'extended', tool: 'image-analysis' },
     },
     {
       t: 'Nâng Cấp 4K',
       ic: 'zoom_in',
       d: 'Tăng độ phân giải 2x-4x giữ nguyên chi tiết',
-      im: 'https://images.unsplash.com/photo-1600585154526-990dced4db0d?w=500&q=80',
-      tool: 'render',
+      im: DEMO_IMAGES.mediterraneanVilla,
+      target: { kind: 'extended', tool: 'upscale' },
     },
     {
       t: 'Thiết Kế Cảnh Quan',
       ic: 'park',
       d: 'Render sân vườn, landscape chuyên nghiệp',
-      im: 'https://images.unsplash.com/photo-1558618666-fcd25c85f82e?w=500&q=80',
-      tool: 'render',
+      im: DEMO_IMAGES.modeLandscape,
+      target: { kind: 'main', tool: 'render' },
     },
     {
       t: 'Quy Hoạch Đô Thị',
       ic: 'map',
       d: 'Phối cảnh tổng thể khu đô thị, quy hoạch',
-      im: 'https://images.unsplash.com/photo-1449824913935-59a10b8d2000?w=500&q=80',
-      tool: 'render',
+      im: DEMO_IMAGES.urbanMasterplan,
+      target: { kind: 'main', tool: 'render' },
     },
   ];
 
@@ -311,11 +321,24 @@ export const Homepage: React.FC = () => {
                   >
                     <img
                       src={src}
-                      alt={`Render ${i + 1}`}
+                      alt={CAROUSEL_SLIDES[i]?.title || `Render ${i + 1}`}
                       draggable={false}
                       decoding="async"
                       className="w-full h-full object-cover select-none pointer-events-none"
                     />
+                    {pos === 'center' && CAROUSEL_SLIDES[i] && (
+                      <div className="absolute inset-x-0 bottom-0 p-4 sm:p-5 text-left bg-gradient-to-t from-black/80 via-black/35 to-transparent pointer-events-none">
+                        <span className="inline-block px-2.5 py-0.5 mb-1.5 rounded-full text-[10px] font-bold uppercase tracking-[1px] bg-[#D9C9A3] text-[#0E1726]">
+                          {CAROUSEL_SLIDES[i].badge}
+                        </span>
+                        <p className="text-sm sm:text-base font-semibold text-white leading-tight">
+                          {CAROUSEL_SLIDES[i].title}
+                        </p>
+                        <p className="hidden sm:block text-[11px] text-white/75 mt-0.5">
+                          {CAROUSEL_SLIDES[i].subtitle}
+                        </p>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -455,12 +478,7 @@ export const Homepage: React.FC = () => {
             {srvs.map((s, idx) => (
               <div
                 key={idx}
-                onClick={() => {
-                  if (s.tool === 'render' || s.tool === 'floorplan' || s.tool === 'renovation') {
-                    setActiveMainTool(s.tool as any);
-                  }
-                  setActiveRoute('/image');
-                }}
+                onClick={() => openTool(s.target)}
                 className={`group rounded-2xl border overflow-hidden cursor-pointer transition-all duration-300 hover:-translate-y-1 flex flex-col ${
                   isLight
                     ? 'bg-[#FFFFFF] border-[#E2D9C8] hover:border-[#D9C9A3] hover:shadow-[0_12px_30px_rgba(142,115,61,0.12)]'
@@ -517,17 +535,17 @@ export const Homepage: React.FC = () => {
           {/* Block 1: Render */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 lg:gap-16 items-center">
             {/* Visual Left */}
-            <div
-              className={`relative aspect-4/3 rounded-2xl overflow-hidden border group ${
-                isLight ? 'border-[#E2D9C8] bg-[#FFFFFF] shadow-lg' : 'border-[#24304A] bg-[#16213A]'
-              }`}
-            >
-              <img
-                src="https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?w=800&q=80"
-                alt="AI Render"
-                className="w-full h-full object-cover brightness-90 contrast-105 group-hover:scale-103 transition-transform duration-700"
+            <div className="relative">
+              <BeforeAfterSlider
+                beforeImage={ARCH_ASSETS.sketchInput}
+                afterImage={ARCH_ASSETS.sketchRender}
+                beforeLabel="Phác thảo tay"
+                afterLabel="AI Render"
+                className={`aspect-4/3 rounded-2xl overflow-hidden border ${
+                  isLight ? 'border-[#E2D9C8] bg-[#FFFFFF] shadow-lg' : 'border-[#24304A] bg-[#16213A]'
+                }`}
               />
-              <div className="absolute bottom-4 left-4 inline-flex items-center gap-1.5 px-3 py-1 bg-[#0E1726]/85 backdrop-blur-md border border-[#D9C9A3]/40 rounded-full text-[11px] font-semibold text-[#F1ECE2] z-10 tracking-[0.3px]">
+              <div className="absolute bottom-4 left-4 inline-flex items-center gap-1.5 px-3 py-1 bg-[#0E1726]/85 backdrop-blur-md border border-[#D9C9A3]/40 rounded-full text-[11px] font-semibold text-[#F1ECE2] z-10 tracking-[0.3px] pointer-events-none">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#D9C9A3] animate-subtle-pulse" />
                 <span>AI Rendering Engine</span>
               </div>
@@ -573,10 +591,7 @@ export const Homepage: React.FC = () => {
                 </li>
               </ul>
               <button
-                onClick={() => {
-                  setActiveMainTool('render');
-                  setActiveRoute('/image');
-                }}
+                onClick={() => openTool({ kind: 'main', tool: 'render' })}
                 className="inline-flex items-center gap-1.5 px-6 py-2.5 rounded-lg text-[13px] font-bold tracking-[-0.1px] transition-all cursor-pointer bg-gradient-to-r from-[#D9C9A3] to-[#EDE2C8] hover:opacity-95 text-[#0E1726]"
               >
                 <span>Thử ngay →</span>
@@ -626,10 +641,7 @@ export const Homepage: React.FC = () => {
                 </li>
               </ul>
               <button
-                onClick={() => {
-                  setActiveMainTool('renovation');
-                  setActiveRoute('/image');
-                }}
+                onClick={() => openTool({ kind: 'main', tool: 'renovation' })}
                 className={`inline-flex items-center gap-1.5 px-6 py-2.5 bg-transparent border rounded-lg text-[13px] font-semibold transition-all cursor-pointer ${
                   isLight
                     ? 'border-[#D5C9B4] hover:border-[#8E733D] text-[#57657E] hover:text-[#121D30]'
