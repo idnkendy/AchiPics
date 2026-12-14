@@ -1,12 +1,7 @@
 import express from 'express';
 import { createClient } from '@supabase/supabase-js';
 import dotenv from 'dotenv';
-import fs from 'fs';
-import path from 'path';
 import { fileURLToPath } from 'url';
-
-const __legacyFilename = fileURLToPath(import.meta.url);
-const __legacyDirname = path.dirname(__legacyFilename);
 
 dotenv.config();
 
@@ -539,27 +534,16 @@ create trigger on_auth_user_created
   for each row execute procedure public.handle_new_user();
 `.trim();
 
-const getLatestSchemaSql = () => {
-  try {
-    const schemaPath = path.resolve(__legacyDirname, '..', 'supabase_schema.sql');
-    return fs.readFileSync(schemaPath, 'utf-8').trim();
-  } catch {
-    return SUPABASE_SCHEMA_SQL;
-  }
-};
-
 app.get('/api/supabase/schema', (req, res) => {
   res.json({
     ok: true,
-    sql: getLatestSchemaSql(),
+    sql: SUPABASE_SCHEMA_SQL,
     tables: [
-      { name: 'subscription_plans', description: 'Danh mục các gói dịch vụ chuẩn hóa 3NF (Free, Starter, Pro, Ultra)' },
-      { name: 'profiles', description: 'Hồ sơ KTS, SĐT, gói cước (Free), subscription_end & 60 Credits' },
-      { name: 'credit_logs', description: 'Sổ cái trừ/hoàn Credits (usage_log_id + self-FK chống hoàn trùng)' },
-      { name: 'generation_jobs', description: 'Tiến trình tác vụ Render (FK tới profiles, credit_logs, video_accounts)' },
-      { name: 'video_accounts', description: 'Account Pool Rotation cho PlenxAPI & Nanopics V3 (Service Role Only)' },
-      { name: 'render_history', description: 'Lịch sử ảnh Render AI đã hoàn thành (FK tới profiles, generation_jobs)' },
-      { name: 'payments', description: 'Đơn hàng VietQR (FK tới profiles, subscription_plans)' },
+      { name: 'profiles', description: 'Hồ sơ KTS, SĐT, gói cước (Free) & 60 Credits' },
+      { name: 'render_history', description: 'Lịch sử ảnh Render AI đã hoàn thành (bỏ style & cost)' },
+      { name: 'generation_jobs', description: 'Tiến trình tác vụ Render (status, updated_at)' },
+      { name: 'payments', description: 'Đơn hàng VietQR & lịch sử nạp Credits' },
+      { name: 'credit_logs', description: 'Nhật ký trừ/cộng Credits chi tiết' },
       { name: 'contacts', description: 'Danh sách liên hệ tư vấn doanh nghiệp' },
     ],
   });
@@ -571,7 +555,7 @@ app.get('/api/supabase/tables-check', async (req, res) => {
     return res.json({
       ok: false,
       connected: false,
-      message: 'Chưa cấu hình Supabase URL & Anon Key trong file .env.',
+      message: 'Chưa cấu hình Supabase URL & Anon Key trong file api/index.js hoặc .env.',
       tables: [],
     });
   }
@@ -587,13 +571,11 @@ app.get('/api/supabase/tables-check', async (req, res) => {
   }
 
   const tableList = [
-    'subscription_plans',
     'profiles',
-    'credit_logs',
-    'generation_jobs',
-    'video_accounts',
     'render_history',
+    'generation_jobs',
     'payments',
+    'credit_logs',
     'contacts',
   ];
   const results = await Promise.all(
@@ -1005,38 +987,7 @@ app.post('/api/user/credits/deduct', async (req, res) => {
     return res.status(400).json({ ok: false, error: 'Số lượng credits cần trừ không hợp lệ.' });
   }
 
-  const supabase = getSupabaseForRequest(req, true);
-  if (supabase && authUser?.id) {
-    try {
-      const { data: rpcRes, error: rpcErr } = await supabase.rpc('deduct_credits', {
-        p_user_id: targetId,
-        p_amount: cost,
-        p_reason: action || 'Sử dụng công cụ AI Render',
-        p_tool_id: 'render',
-      });
-      if (!rpcErr && rpcRes) {
-        if (rpcRes.success === false) {
-          return res.status(400).json({
-            ok: false,
-            error:
-              rpcRes.error === 'INSUFFICIENT_CREDITS'
-                ? 'Số dư Credits không đủ để thực hiện tác vụ này.'
-                : rpcRes.error,
-            credits: rpcRes.credits ?? 0,
-          });
-        }
-        return res.json({
-          ok: true,
-          credits: rpcRes.credits,
-          deducted: rpcRes.deducted ?? cost,
-          usageLogId: rpcRes.usage_log_id ?? null,
-        });
-      }
-    } catch {
-      // Fallback below
-    }
-  }
-
+  const supabase = getSupabaseForRequest(req);
   let profile = memoryStore.profiles.get(targetId) || {
     id: targetId,
     name: authUser?.user_metadata?.full_name || 'KTS ArchiPics',
@@ -1075,10 +1026,9 @@ app.post('/api/user/credits/deduct', async (req, res) => {
   const logItem = {
     id: `log-${Date.now()}`,
     user_id: targetId,
-    tool_id: 'render',
     action: action || 'Sử dụng công cụ AI Render',
     cost: -cost,
-    created_at: new Date().toISOString(),
+    created_at: new Date().toLocaleString('vi-VN'),
   };
   memoryStore.creditLogs.unshift(logItem);
 
@@ -1091,7 +1041,6 @@ app.post('/api/user/credits/deduct', async (req, res) => {
 
       await supabase.from('credit_logs').insert({
         user_id: targetId,
-        tool_id: 'render',
         action: logItem.action,
         cost: -cost,
       });
@@ -1119,7 +1068,7 @@ app.post('/api/user/credits/add', async (req, res) => {
     return res.status(400).json({ ok: false, error: 'Số lượng credits cộng thêm phải lớn hơn 0.' });
   }
 
-  const supabase = getSupabaseForRequest(req, true);
+  const supabase = getSupabaseForRequest(req);
   let profile = memoryStore.profiles.get(targetId) || {
     id: targetId,
     name: authUser?.user_metadata?.full_name || 'KTS ArchiPics',
@@ -1158,7 +1107,6 @@ app.post('/api/user/credits/add', async (req, res) => {
       await supabase.from('profiles').update(updatedFields).eq('id', targetId);
       await supabase.from('credit_logs').insert({
         user_id: targetId,
-        tool_id: 'topup',
         action: reason || `Nạp thêm +${added} Credits`,
         cost: added,
       });
@@ -1220,19 +1168,8 @@ app.get('/api/user/logs', async (req, res) => {
 // Lưu trữ các kết quả đã hoàn thành (Đã lược bỏ style & cost theo yêu cầu)
 // ============================================================================
 
-const normalizeIsoTimestamp = (value) => {
-  if (typeof value === 'string' && value.trim()) {
-    const parsed = new Date(value);
-    if (!Number.isNaN(parsed.getTime()) && /^\d{4}-\d{2}-\d{2}/.test(value.trim())) {
-      return parsed.toISOString();
-    }
-  }
-  return new Date().toISOString();
-};
-
 const mapDbHistoryToFrontend = (row) => ({
   id: row.id,
-  jobId: row.job_id || row.jobId || undefined,
   tool: row.tool,
   prompt: row.prompt,
   resultImage: row.result_image || row.resultImage,
@@ -1292,20 +1229,19 @@ app.post('/api/history', async (req, res) => {
   const dbRecord = {
     id: item.id || `hist-${Date.now()}`,
     user_id: authUser?.id || item.userId || null,
-    job_id: item.jobId || null,
     tool: item.tool || 'Render',
     prompt: item.prompt,
     result_image: item.resultImage,
     original_image: item.originalImage || null,
     aspect_ratio: item.aspectRatio || '16:9',
     is_favorite: Boolean(item.isFavorite),
-    created_at: normalizeIsoTimestamp(item.createdAt),
+    created_at: item.createdAt || new Date().toISOString(),
   };
 
   memoryStore.history.unshift(dbRecord);
 
   const supabase = getSupabaseForRequest(req);
-  if (supabase && dbRecord.user_id) {
+  if (supabase) {
     try {
       await supabase.from('render_history').upsert(dbRecord, { onConflict: 'id' });
     } catch (err) {
@@ -1566,12 +1502,11 @@ app.patch('/api/jobs/:id', async (req, res) => {
       };
       await supabase.from('generation_jobs').update(updatePayload).eq('id', id);
 
-      // Nếu job hoàn thành và có ảnh kết quả, tự động ghi nhận vào render_history (gắn FK job_id)
+      // Nếu job hoàn thành và có ảnh kết quả, tự động ghi nhận vào render_history
       if (status === 'completed' && (resultImage || updatedJob?.result_image)) {
         const histRecord = {
           id: `hist-${id}`,
           user_id: updatedJob?.user_id,
-          job_id: id,
           tool: updatedJob?.tool || 'Render',
           prompt: updatedJob?.prompt,
           result_image: resultImage || updatedJob?.result_image,
@@ -1580,10 +1515,8 @@ app.patch('/api/jobs/:id', async (req, res) => {
           is_favorite: false,
           created_at: now,
         };
-        if (histRecord.user_id && histRecord.prompt) {
-          await supabase.from('render_history').upsert(histRecord, { onConflict: 'id' }).catch(() => {});
-          memoryStore.history.unshift(histRecord);
-        }
+        await supabase.from('render_history').upsert(histRecord, { onConflict: 'id' }).catch(() => {});
+        memoryStore.history.unshift(histRecord);
       }
     } catch {
       // Ignore
@@ -1601,41 +1534,14 @@ app.patch('/api/jobs/:id', async (req, res) => {
 // ============================================================================
 
 const PRICING_PLANS = {
-  starter: { id: 'starter', name: 'Gói Starter', price: 299000, credits: 3000, planLabel: 'Starter', durationDays: 30 },
-  pro: { id: 'pro', name: 'Gói Pro Studio', price: 599000, credits: 7000, planLabel: 'Pro', durationDays: 30 },
-  ultra: { id: 'ultra', name: 'Gói Ultra Enterprise', price: 1999000, credits: 25000, planLabel: 'Ultra', durationDays: 30 },
+  starter: { id: 'starter', name: 'Gói Starter', price: 299000, credits: 500, planLabel: 'Starter' },
+  pro: { id: 'pro', name: 'Gói Pro', price: 599000, credits: 1250, planLabel: 'Pro' },
+  ultra: { id: 'ultra', name: 'Gói Ultra Studio', price: 1699000, credits: 4500, planLabel: 'Ultra' },
 };
 
-app.get('/api/plans', async (req, res) => {
-  const supabase = getSupabaseForRequest(req, true);
-  if (supabase) {
-    try {
-      const { data, error } = await supabase
-        .from('subscription_plans')
-        .select('*')
-        .eq('is_active', true)
-        .order('price_vnd', { ascending: true });
-      if (!error && Array.isArray(data) && data.length > 0) {
-        return res.json({
-          ok: true,
-          source: 'supabase',
-          plans: data.map((row) => ({
-            id: row.id,
-            name: row.name,
-            price: Number(row.price_vnd),
-            credits: row.credits,
-            planLabel: row.plan_label,
-            durationDays: row.duration_days,
-          })),
-        });
-      }
-    } catch {
-      // Fallback to in-memory PRICING_PLANS
-    }
-  }
+app.get('/api/plans', (req, res) => {
   res.json({
     ok: true,
-    source: 'memory',
     plans: Object.values(PRICING_PLANS),
   });
 });
@@ -1645,8 +1551,8 @@ app.post('/api/payments/create', async (req, res) => {
   const { planId, userId } = req.body || {};
   const plan = PRICING_PLANS[planId] || PRICING_PLANS.pro;
 
-  const orderId = `TX-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
-  const transferCode = `ARCHIPICS-${Math.floor(100000 + Math.random() * 900000)}`;
+  const orderId = `TX-${Math.floor(10000 + Math.random() * 90000)}`;
+  const transferCode = `OPZEN${Math.floor(10000 + Math.random() * 90000)}`;
 
   const order = {
     id: orderId,
@@ -1663,8 +1569,8 @@ app.post('/api/payments/create', async (req, res) => {
 
   memoryStore.payments.unshift(order);
 
-  const supabase = getSupabaseForRequest(req, true);
-  if (supabase && order.user_id) {
+  const supabase = getSupabaseForRequest(req);
+  if (supabase) {
     try {
       await supabase.from('payments').insert(order);
     } catch {
@@ -1683,40 +1589,9 @@ app.post('/api/payments/confirm', async (req, res) => {
   const { orderId, planId, transferCode, userId } = req.body || {};
   const plan = PRICING_PLANS[planId] || PRICING_PLANS.pro;
   const targetUserId = authUser?.id || userId || 'user-opzen-01';
-  const now = new Date();
-  const subEndDate = new Date(now.getTime() + (plan.durationDays || 30) * 86400 * 1000);
-  const formattedExpiry = subEndDate.toLocaleDateString('vi-VN');
 
-  const supabase = getSupabaseForRequest(req, true);
-
-  // Đọc số dư thực tế từ Supabase profiles trước khi cộng Credits
-  let currentProfile = memoryStore.profiles.get(targetUserId) || {
-    id: targetUserId,
-    name: authUser?.user_metadata?.full_name || 'KTS ArchiPics',
-    email: authUser?.email || '',
-    credits: 60,
-    plan: 'Free',
-    expiry_date: 'Không giới hạn',
-  };
-
-  if (supabase && authUser?.id) {
-    try {
-      const { data: dbProfile } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', targetUserId)
-        .maybeSingle();
-      if (dbProfile) {
-        currentProfile = dbProfile;
-      }
-    } catch {
-      // Keep fallback profile
-    }
-  }
-
-  const txId = orderId || `TX-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
-  const uniqueTransferCode =
-    transferCode || `ARCHIPICS-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
+  // Cập nhật trạng thái đơn hàng
+  const txId = orderId || `TX-${Math.floor(10000 + Math.random() * 90000)}`;
   const completedOrder = {
     id: txId,
     user_id: targetUserId,
@@ -1725,44 +1600,45 @@ app.post('/api/payments/confirm', async (req, res) => {
     amount: plan.price,
     amount_formatted: `${plan.price.toLocaleString('vi-VN')} đ`,
     credits: plan.credits,
-    transfer_code: uniqueTransferCode,
+    transfer_code: transferCode || `OPZEN${Math.floor(10000 + Math.random() * 90000)}`,
     status: 'completed',
-    created_at: now.toISOString(),
+    created_at: new Date().toISOString(),
   };
 
   memoryStore.payments.unshift(completedOrder);
 
+  // Cộng credits cho user
+  const currentProfile = memoryStore.profiles.get(targetUserId) || {
+    id: targetUserId,
+    name: authUser?.user_metadata?.full_name || 'KTS An Bình',
+    email: authUser?.email || 'khavyauflowteam@gmail.com',
+    credits: 1250,
+    plan: 'Pro',
+    expiry_date: '15/12/2026',
+  };
+
   const updatedProfile = {
     ...currentProfile,
-    credits: (Number(currentProfile.credits) || 0) + plan.credits,
+    credits: (currentProfile.credits || 0) + plan.credits,
     plan: plan.planLabel,
-    expiry_date: formattedExpiry,
-    subscription_end: subEndDate.toISOString(),
-    updated_at: now.toISOString(),
+    updated_at: new Date().toISOString(),
   };
   memoryStore.profiles.set(targetUserId, updatedProfile);
 
-  if (supabase && authUser?.id) {
+  const supabase = getSupabaseForRequest(req);
+  if (supabase) {
     try {
       await supabase.from('payments').upsert(completedOrder, { onConflict: 'id' });
       await supabase
         .from('profiles')
-        .update({
-          credits: updatedProfile.credits,
-          plan: updatedProfile.plan,
-          expiry_date: updatedProfile.expiry_date,
-          subscription_end: updatedProfile.subscription_end,
-          updated_at: updatedProfile.updated_at,
-        })
-        .eq('id', targetUserId);
+        .upsert(updatedProfile, { onConflict: 'id' });
       await supabase.from('credit_logs').insert({
         user_id: targetUserId,
-        tool_id: 'payment',
         action: `Kích hoạt ${plan.name} (+${plan.credits} cr)`,
         cost: plan.credits,
       });
-    } catch (err) {
-      console.warn('[API Payments] Sync Supabase notice:', err?.message);
+    } catch {
+      // Fallback gracefully
     }
   }
 

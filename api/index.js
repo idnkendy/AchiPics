@@ -22,48 +22,6 @@
  */
 
 // ============================================================================
-// 0. CẤU HÌNH API KEYS & BIẾN MÔI TRƯỜNG (BACKEND / CLOUDFLARE WORKER)
-// ============================================================================
-// Ưu tiên đọc từ Cloudflare Worker Secrets / biến môi trường (.env): `env.<KEY>`.
-// Bạn chỉ cần điền trực tiếp vào object bên dưới khi test nhanh nội bộ (không commit key thật lên Git).
-const WORKER_API_KEYS_CONFIG = {
-  // --- Supabase ---
-  SUPABASE_URL: 'https://xdieimjfxbuoknntoonn.supabase.co',
-  // Khóa bí mật bắt buộc cấu hình qua Cloudflare Worker -> Settings -> Variables & Secrets (hoặc file .env)
-  SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhkaWVpbWpmeGJ1b2tubnRvb25uIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTExMzM0MDgsImV4cCI6MjEwNjcwOTQwOH0.4zt_UjAbLo2Bdw9T3eqCCkAbRPFSYtRLt9QS50b0ql4',
-  SUPABASE_SERVICE_ROLE_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhkaWVpbWpmeGJ1b2tubnRvb25uIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc5MTEzMzQwOCwiZXhwIjoyMTA2NzA5NDA4fQ.0y6GAoui4Qg7LaPTACGHit108rLGYO4SrZi4tVYtHts',
-
-  // --- 6 Upstream AI Image Providers (cấu hình qua Cloudflare Worker Secrets / .env) ---
-  PLENXAPI_API_KEY: '',     // Provider 1: PlenxAPI (https://api.plenxapi.com/v1/flow)
-  NANOPICS_V3_AUTH: '',     // Provider 2: Nanopics V3 (https://flow-api.nanoai.pics/api/v3)
-  HHTECH_API_KEY: '',       // Provider 3: HHTech Sync Fast-Path (https://hhtechapi.com/v1/images)
-  OPENAI_API_KEY: '',       // Provider 4: OpenAI Direct & Fallback GPT (https://api.openai.com/v1/images)
-  TRAMSANGTAO_API_KEY: '',  // Provider 5: Trạm Sáng Tạo (https://api.tramsangtao.com/v1)
-  PLENXAI_API_KEY: '',      // Provider 6: PlenxAI (chuỗi nhiều key cách nhau bằng dấu phẩy hoặc mảng key)
-
-  // --- Security & CORS ---
-  ALLOWED_ORIGINS:
-    'https://ais-dev-wovpsqxdsrrfr7zj6vckuq-63494082391.asia-southeast1.run.app,https://ais-pre-wovpsqxdsrrfr7zj6vckuq-63494082391.asia-southeast1.run.app,http://localhost:3000',
-  PROXY_ALLOWED_HOSTS: '',  // Hostname bổ sung cho /proxy-download & persist_asset
-};
-
-function resolveRuntimeEnv(rawEnv) {
-  const source = rawEnv && typeof rawEnv === 'object' ? rawEnv : {};
-  const merged = { ...source };
-  for (const [key, fallbackVal] of Object.entries(WORKER_API_KEYS_CONFIG)) {
-    const rawVal = source[key];
-    const hasRaw =
-      Array.isArray(rawVal)
-        ? rawVal.length > 0
-        : String(rawVal ?? '').trim().length > 0;
-    if (!hasRaw) {
-      merged[key] = fallbackVal;
-    }
-  }
-  return merged;
-}
-
-// ============================================================================
 // 1. CONSTANTS & PROVIDER WEIGHTS
 // ============================================================================
 
@@ -2025,11 +1983,7 @@ async function tstTaskCheck(env, taskId) {
 // ============================================================================
 
 function getPlenxAiKeyPool(env) {
-  const rawVal = env?.PLENXAI_API_KEY;
-  if (Array.isArray(rawVal)) {
-    return rawVal.map((k) => String(k || '').trim()).filter(Boolean);
-  }
-  const raw = String(rawVal || '').trim();
+  const raw = String(env?.PLENXAI_API_KEY || '').trim();
   if (!raw) return [];
   return raw
     .split(',')
@@ -2875,9 +2829,7 @@ async function handleProxyDownload(request, env, urlObj) {
 // ============================================================================
 
 export default {
-  async fetch(request, rawEnv, _ctx) {
-    const env = resolveRuntimeEnv(rawEnv);
-
+  async fetch(request, env, _ctx) {
     if (request.method === 'OPTIONS') {
       return handleCorsPreflight(request, env);
     }
@@ -2924,8 +2876,7 @@ export default {
     return errorResponse(request, env, `Route không tồn tại: ${pathname}`, 404);
   },
 
-  async scheduled(_event, rawEnv, ctx) {
-    const env = resolveRuntimeEnv(rawEnv);
+  async scheduled(_event, env, ctx) {
     const task = runQueueHealthCron(env).catch((err) => {
       console.error('[Cron] runQueueHealthCron failed:', err);
     });

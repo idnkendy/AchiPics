@@ -1,861 +1,401 @@
--- =============================================================================
--- HỆ THỐNG TẠO ẢNH KIẾN TRÚC AI - ARCHIPICS AI
--- THIẾT KẾ CƠ SỞ DỮ LIỆU QUAN HỆ (POSTGRESQL / SUPABASE - CHUẨN 3NF)
--- =============================================================================
---
--- SƠ ĐỒ QUAN HỆ THỰC THỂ (ERD - HIỂN THỊ TRỰC QUAN TRONG SUPABASE VISUALIZER):
---
---   auth.users (1) ─────────── (1:1) ───────────▶ public.profiles
---                                                       │
---         ┌──────────────────────┬──────────────────────┼───────────────────────┐
---         │ (1:N)                │ (1:N)                │ (1:N)                 │ (1:N)
---         ▼                      ▼                      ▼                       ▼
---   public.credit_logs ◀──(1:N)─ public.generation_jobs ─(1:N)─▶ public.render_history   public.payments
---     │  ▲                          │                                                      │
---     └──┘ (Self-FK:                │ (N:1)                                                │ (N:1)
---      ref_usage_log_id)            ▼                                                      ▼
---                         public.video_accounts                                 public.subscription_plans
---
---   public.contacts (Bảng độc lập tiếp nhận yêu cầu liên hệ khách hàng / doanh nghiệp)
---
--- HƯỚNG DẪN CHẠY:
---   Copy toàn bộ nội dung file này -> Dán vào Supabase SQL Editor -> Nhấn RUN.
---   Script hỗ trợ chạy lại nhiều lần (Idempotent), tự động nâng cấp nếu DB đã có bảng cũ.
--- =============================================================================
+-- =========================================================================
+-- ARCHIPICS AI - SUPABASE DATABASE SCHEMA (AI IMAGE GENERATION + WORKER KV)
+-- Copy toàn bộ nội dung file này -> Dán vào Supabase SQL Editor -> Nhấn RUN
+-- =========================================================================
 
-CREATE EXTENSION IF NOT EXISTS pgcrypto;
+create extension if not exists pgcrypto;
 
--- =============================================================================
--- PHẦN 1: ĐỊNH NGHĨA BẢNG & RÀNG BUỘC TOÀN VẸN (DDL - PK, FK, UNIQUE, CHECK)
--- =============================================================================
-
--- -----------------------------------------------------------------------------
--- 1.1. Bảng danh mục gói dịch vụ (Master Table - Chuẩn hóa 3NF cho payments)
--- -----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS public.subscription_plans (
-  id              TEXT        NOT NULL,
-  name            TEXT        NOT NULL,
-  plan_label      TEXT        NOT NULL,
-  price_vnd       NUMERIC     NOT NULL DEFAULT 0,
-  credits         INTEGER     NOT NULL DEFAULT 0,
-  duration_days   INTEGER, -- NULL = không giới hạn (gói Free)
-  is_active       BOOLEAN     NOT NULL DEFAULT TRUE,
-  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-
-  CONSTRAINT pk_subscription_plans            PRIMARY KEY (id),
-  CONSTRAINT chk_subscription_plans_price     CHECK (price_vnd >= 0),
-  CONSTRAINT chk_subscription_plans_credits   CHECK (credits >= 0),
-  CONSTRAINT chk_subscription_plans_duration  CHECK (duration_days IS NULL OR duration_days > 0)
+-- 1. BẢNG PROFILES: Hồ sơ người dùng, số dư credits & ngày hết hạn gói
+create table if not exists public.profiles (
+  id uuid references auth.users on delete cascade primary key,
+  name text default 'KTS ArchiPics',
+  email text,
+  phone text,
+  avatar_url text,
+  credits integer default 60 not null,
+  plan text default 'Free' not null,
+  expiry_date text default 'Không giới hạn',
+  subscription_end timestamptz,
+  provider text default 'supabase',
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
 );
 
--- -----------------------------------------------------------------------------
--- 1.2. Bảng hồ sơ người dùng (Quan hệ 1:1 với auth.users)
--- -----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS public.profiles (
-  id               UUID        NOT NULL,
-  name             TEXT        DEFAULT 'KTS ArchiPics',
-  email            TEXT,
-  phone            TEXT,
-  avatar_url       TEXT,
-  credits          INTEGER     NOT NULL DEFAULT 60,
-  plan             TEXT        NOT NULL DEFAULT 'Free',
-  expiry_date      TEXT        DEFAULT 'Không giới hạn',
-  subscription_end TIMESTAMPTZ,
-  provider         TEXT        DEFAULT 'supabase',
-  created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+alter table public.profiles add column if not exists phone text;
+alter table public.profiles add column if not exists subscription_end timestamptz;
+alter table public.profiles alter column credits set default 60;
+alter table public.profiles alter column plan set default 'Free';
 
-  CONSTRAINT pk_profiles             PRIMARY KEY (id),
-  CONSTRAINT fk_profiles_auth_user   FOREIGN KEY (id)
-                                     REFERENCES auth.users(id)
-                                     ON DELETE CASCADE,
-  CONSTRAINT chk_profiles_credits    CHECK (credits >= 0)
+-- 2. BẢNG CREDIT_LOGS (usage_log_id): Nhật ký trừ & hoàn credits (chống double-refund)
+create table if not exists public.credit_logs (
+  id uuid default gen_random_uuid() primary key,
+  user_id uuid references auth.users on delete cascade not null,
+  tool_id text default 'render',
+  action text not null,
+  cost integer not null, -- âm khi trừ, dương khi cộng/hoàn
+  ref_usage_log_id uuid references public.credit_logs(id) on delete set null,
+  refunded boolean default false not null,
+  refunded_at timestamptz,
+  created_at timestamptz default now()
 );
 
--- -----------------------------------------------------------------------------
--- 1.3. Bảng nhật ký giao dịch Credits (Quan hệ N:1 profiles + Self-FK hoàn tiền)
--- -----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS public.credit_logs (
-  id                UUID        NOT NULL DEFAULT gen_random_uuid(),
-  user_id           UUID        NOT NULL,
-  tool_id           TEXT        DEFAULT 'render',
-  action            TEXT        NOT NULL,
-  cost              INTEGER     NOT NULL, -- Âm (-) khi trừ xu, Dương (+) khi nạp/hoàn xu
-  ref_usage_log_id  UUID,                 -- Khóa ngoại đệ quy trỏ tới dòng trừ xu gốc khi hoàn tiền
-  refunded          BOOLEAN     NOT NULL DEFAULT FALSE,
-  refunded_at       TIMESTAMPTZ,
-  created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+alter table public.credit_logs add column if not exists tool_id text default 'render';
+alter table public.credit_logs add column if not exists ref_usage_log_id uuid references public.credit_logs(id) on delete set null;
+alter table public.credit_logs add column if not exists refunded boolean default false not null;
+alter table public.credit_logs add column if not exists refunded_at timestamptz;
 
-  CONSTRAINT pk_credit_logs                PRIMARY KEY (id),
-  CONSTRAINT fk_credit_logs_profile        FOREIGN KEY (user_id)
-                                           REFERENCES public.profiles(id)
-                                           ON DELETE CASCADE,
-  CONSTRAINT fk_credit_logs_ref_usage_log  FOREIGN KEY (ref_usage_log_id)
-                                           REFERENCES public.credit_logs(id)
-                                           ON DELETE SET NULL
+create index if not exists idx_credit_logs_user_created on public.credit_logs(user_id, created_at desc);
+
+-- 3. BẢNG GENERATION_JOBS: Quản lý tiến trình tạo ảnh AI & retry warnings
+create table if not exists public.generation_jobs (
+  id uuid default gen_random_uuid() primary key,
+  user_id uuid references auth.users on delete cascade not null,
+  tool_id text not null default 'render',
+  tool text default 'render',
+  prompt text not null,
+  cost integer default 0 not null,
+  usage_log_id uuid references public.credit_logs(id) on delete set null,
+  account_id text,
+  status text default 'processing' not null, -- 'pending' | 'processing' | 'completed' | 'failed'
+  result_url text,
+  result_image text,
+  original_image text,
+  aspect_ratio text default '16:9',
+  error_message text,
+  created_at timestamptz default now(),
+  updated_at timestamptz default now()
 );
 
--- -----------------------------------------------------------------------------
--- 1.4. Bảng kho tài khoản Upstream AI Pool (Chỉ service_role được phép truy cập)
--- -----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS public.video_accounts (
-  id            TEXT        NOT NULL,
-  access_token  TEXT        NOT NULL,
-  auth_cookies  TEXT,
-  project_id    TEXT,
-  usage_count   INTEGER     NOT NULL DEFAULT 0,
-  usage_limit   INTEGER     NOT NULL DEFAULT 50,
-  is_active     BOOLEAN     NOT NULL DEFAULT TRUE,
-  account_type  TEXT        NOT NULL DEFAULT 'image', -- 'image' | 'video' | 'all'
-  updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+alter table public.generation_jobs add column if not exists tool_id text default 'render';
+alter table public.generation_jobs add column if not exists cost integer default 0;
+alter table public.generation_jobs add column if not exists usage_log_id uuid;
+alter table public.generation_jobs add column if not exists account_id text;
+alter table public.generation_jobs add column if not exists result_url text;
 
-  CONSTRAINT pk_video_accounts              PRIMARY KEY (id),
-  CONSTRAINT chk_video_accounts_usage_count CHECK (usage_count >= 0),
-  CONSTRAINT chk_video_accounts_usage_limit CHECK (usage_limit > 0),
-  CONSTRAINT chk_video_accounts_type        CHECK (account_type IN ('image', 'video', 'all'))
+create index if not exists idx_generation_jobs_user_status on public.generation_jobs(user_id, status, created_at desc);
+create index if not exists idx_generation_jobs_status_updated on public.generation_jobs(status, updated_at);
+
+-- 4. BẢNG VIDEO_ACCOUNTS: Account Pool Rotation cho PlenxAPI & Nanopics V3 (Service Role Only)
+create table if not exists public.video_accounts (
+  id text primary key,
+  access_token text not null,
+  auth_cookies text,
+  project_id text,
+  usage_count integer default 0 not null,
+  usage_limit integer default 50 not null,
+  is_active boolean default true not null,
+  account_type text default 'image', -- 'image' | 'video' | 'all'
+  updated_at timestamptz default now()
 );
 
--- -----------------------------------------------------------------------------
--- 1.5. Bảng tiến trình tạo ảnh AI (N:1 profiles, N:1 credit_logs, N:1 video_accounts)
--- -----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS public.generation_jobs (
-  id              UUID        NOT NULL DEFAULT gen_random_uuid(),
-  user_id         UUID        NOT NULL,
-  tool_id         TEXT        NOT NULL DEFAULT 'render',
-  tool            TEXT        DEFAULT 'render',
-  prompt          TEXT        NOT NULL,
-  cost            INTEGER     NOT NULL DEFAULT 0,
-  usage_log_id    UUID,
-  account_id      TEXT,
-  status          TEXT        NOT NULL DEFAULT 'processing', -- 'pending' | 'processing' | 'completed' | 'failed'
-  result_url      TEXT,
-  result_image    TEXT,
-  original_image  TEXT,
-  aspect_ratio    TEXT        DEFAULT '16:9',
-  error_message   TEXT,
-  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+create index if not exists idx_video_accounts_active_usage on public.video_accounts(is_active, usage_count);
 
-  CONSTRAINT pk_generation_jobs               PRIMARY KEY (id),
-  CONSTRAINT fk_generation_jobs_profile       FOREIGN KEY (user_id)
-                                              REFERENCES public.profiles(id)
-                                              ON DELETE CASCADE,
-  CONSTRAINT fk_generation_jobs_usage_log     FOREIGN KEY (usage_log_id)
-                                              REFERENCES public.credit_logs(id)
-                                              ON DELETE SET NULL,
-  CONSTRAINT fk_generation_jobs_video_account FOREIGN KEY (account_id)
-                                              REFERENCES public.video_accounts(id)
-                                              ON DELETE SET NULL,
-  CONSTRAINT chk_generation_jobs_cost         CHECK (cost >= 0),
-  CONSTRAINT chk_generation_jobs_status       CHECK (status IN ('pending', 'processing', 'completed', 'failed'))
+-- 5. BẢNG RENDER_HISTORY: Lưu lịch sử ảnh Render AI đã hoàn thành
+create table if not exists public.render_history (
+  id text primary key,
+  user_id uuid references auth.users on delete cascade,
+  tool text not null,
+  prompt text not null,
+  result_image text not null,
+  original_image text,
+  aspect_ratio text default '16:9',
+  is_favorite boolean default false,
+  created_at timestamptz default now()
 );
 
--- -----------------------------------------------------------------------------
--- 1.6. Bảng lịch sử ảnh Render đã hoàn thành (N:1 profiles, N:1 generation_jobs)
--- -----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS public.render_history (
-  id              TEXT        NOT NULL,
-  user_id         UUID        NOT NULL,
-  job_id          UUID,       -- Liên kết tùy chọn tới tiến trình tạo ảnh gốc
-  tool            TEXT        NOT NULL,
-  prompt          TEXT        NOT NULL,
-  result_image    TEXT        NOT NULL,
-  original_image  TEXT,
-  aspect_ratio    TEXT        DEFAULT '16:9',
-  is_favorite     BOOLEAN     NOT NULL DEFAULT FALSE,
-  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-
-  CONSTRAINT pk_render_history         PRIMARY KEY (id),
-  CONSTRAINT fk_render_history_profile FOREIGN KEY (user_id)
-                                       REFERENCES public.profiles(id)
-                                       ON DELETE CASCADE,
-  CONSTRAINT fk_render_history_job     FOREIGN KEY (job_id)
-                                       REFERENCES public.generation_jobs(id)
-                                       ON DELETE SET NULL
+-- 6. BẢNG PAYMENTS: Lưu đơn hàng nạp Credits & nâng cấp gói
+create table if not exists public.payments (
+  id text primary key,
+  user_id uuid references auth.users on delete set null,
+  plan_id text not null,
+  plan_name text not null,
+  amount numeric not null,
+  amount_formatted text,
+  credits integer not null,
+  transfer_code text not null,
+  status text default 'pending',
+  created_at timestamptz default now()
 );
 
--- -----------------------------------------------------------------------------
--- 1.7. Bảng đơn hàng thanh toán (N:1 profiles, N:1 subscription_plans)
--- -----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS public.payments (
-  id                TEXT        NOT NULL,
-  user_id           UUID,
-  plan_id           TEXT        NOT NULL,
-  plan_name         TEXT        NOT NULL,
-  amount            NUMERIC     NOT NULL,
-  amount_formatted  TEXT,
-  credits           INTEGER     NOT NULL,
-  transfer_code     TEXT        NOT NULL,
-  status            TEXT        NOT NULL DEFAULT 'pending', -- 'pending' | 'completed' | 'failed' | 'cancelled'
-  created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-
-  CONSTRAINT pk_payments                     PRIMARY KEY (id),
-  CONSTRAINT uq_payments_transfer_code       UNIQUE (transfer_code),
-  CONSTRAINT fk_payments_profile             FOREIGN KEY (user_id)
-                                             REFERENCES public.profiles(id)
-                                             ON DELETE SET NULL,
-  CONSTRAINT fk_payments_subscription_plan   FOREIGN KEY (plan_id)
-                                             REFERENCES public.subscription_plans(id)
-                                             ON DELETE RESTRICT,
-  CONSTRAINT chk_payments_amount             CHECK (amount > 0),
-  CONSTRAINT chk_payments_credits            CHECK (credits > 0),
-  CONSTRAINT chk_payments_status             CHECK (status IN ('pending', 'completed', 'failed', 'cancelled'))
+-- 7. BẢNG CONTACTS: Lưu yêu cầu tư vấn từ trang Liên hệ
+create table if not exists public.contacts (
+  id text primary key,
+  name text not null,
+  email text not null,
+  phone text,
+  company text,
+  message text not null,
+  created_at timestamptz default now()
 );
 
--- -----------------------------------------------------------------------------
--- 1.8. Bảng tiếp nhận liên hệ khách hàng / doanh nghiệp
--- -----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS public.contacts (
-  id          TEXT        NOT NULL,
-  name        TEXT        NOT NULL,
-  email       TEXT        NOT NULL,
-  phone       TEXT,
-  company     TEXT,
-  message     TEXT        NOT NULL,
-  created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+-- =========================================================================
+-- 8. RPC ATOMIC DEDUCT_CREDITS & REFUND_CREDITS (Trả về usage_log_id)
+-- =========================================================================
 
-  CONSTRAINT pk_contacts PRIMARY KEY (id)
-);
-
--- =============================================================================
--- PHẦN 2: DỮ LIỆU DANH MỤC GÓI CƯỚC CHUẨN (SEED DATA - CHẠY TRƯỚC KHI GẮN FK)
--- =============================================================================
-INSERT INTO public.subscription_plans (id, name, plan_label, price_vnd, credits, duration_days, is_active)
-VALUES
-  ('free',    'Gói Miễn Phí',       'Free',    0,       60,    NULL, TRUE),
-  ('starter', 'Gói Starter',        'Starter', 299000,  3000,  30,   TRUE),
-  ('pro',     'Gói Pro Studio',     'Pro',     599000,  7000,  30,   TRUE),
-  ('ultra',   'Gói Ultra Enterprise','Ultra',  1999000, 25000, 30,   TRUE)
-ON CONFLICT (id) DO UPDATE SET
-  name          = EXCLUDED.name,
-  plan_label    = EXCLUDED.plan_label,
-  price_vnd     = EXCLUDED.price_vnd,
-  credits       = EXCLUDED.credits,
-  duration_days = EXCLUDED.duration_days,
-  is_active     = EXCLUDED.is_active;
-
--- =============================================================================
--- PHẦN 3: NÂNG CẤP & ĐỒNG BỘ KHÓA NGOẠI AN TOÀN CHO CSDL ĐÃ TỒN TẠI (MIGRATION)
--- =============================================================================
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS phone TEXT;
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS subscription_end TIMESTAMPTZ;
-ALTER TABLE public.profiles ALTER COLUMN credits SET DEFAULT 60;
-ALTER TABLE public.profiles ALTER COLUMN plan SET DEFAULT 'Free';
-
-ALTER TABLE public.credit_logs ADD COLUMN IF NOT EXISTS tool_id TEXT DEFAULT 'render';
-ALTER TABLE public.credit_logs ADD COLUMN IF NOT EXISTS ref_usage_log_id UUID;
-ALTER TABLE public.credit_logs ADD COLUMN IF NOT EXISTS refunded BOOLEAN DEFAULT FALSE NOT NULL;
-ALTER TABLE public.credit_logs ADD COLUMN IF NOT EXISTS refunded_at TIMESTAMPTZ;
-
-ALTER TABLE public.generation_jobs ADD COLUMN IF NOT EXISTS tool_id TEXT DEFAULT 'render';
-ALTER TABLE public.generation_jobs ADD COLUMN IF NOT EXISTS cost INTEGER DEFAULT 0 NOT NULL;
-ALTER TABLE public.generation_jobs ADD COLUMN IF NOT EXISTS usage_log_id UUID;
-ALTER TABLE public.generation_jobs ADD COLUMN IF NOT EXISTS account_id TEXT;
-ALTER TABLE public.generation_jobs ADD COLUMN IF NOT EXISTS result_url TEXT;
-ALTER TABLE public.generation_jobs ALTER COLUMN tool DROP NOT NULL;
-ALTER TABLE public.generation_jobs ALTER COLUMN tool SET DEFAULT 'render';
-
-DO $$
-DECLARE
-  v_jobs_id_type TEXT;
-BEGIN
-  -- Kiểm tra kiểu dữ liệu hiện tại của generation_jobs.id (text nếu nâng cấp từ DB cũ, uuid nếu tạo mới)
-  SELECT data_type INTO v_jobs_id_type
-  FROM information_schema.columns
-  WHERE table_schema = 'public'
-    AND table_name   = 'generation_jobs'
-    AND column_name  = 'id';
-
-  IF v_jobs_id_type = 'text' THEN
-    EXECUTE 'ALTER TABLE public.generation_jobs ALTER COLUMN id SET DEFAULT gen_random_uuid()::text';
-    IF NOT EXISTS (
-      SELECT 1 FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name = 'render_history' AND column_name = 'job_id'
-    ) THEN
-      EXECUTE 'ALTER TABLE public.render_history ADD COLUMN job_id TEXT';
-    END IF;
-  ELSE
-    IF NOT EXISTS (
-      SELECT 1 FROM information_schema.columns
-      WHERE table_schema = 'public' AND table_name = 'render_history' AND column_name = 'job_id'
-    ) THEN
-      EXECUTE 'ALTER TABLE public.render_history ADD COLUMN job_id UUID';
-    END IF;
-  END IF;
-
-  -- Dọn các khóa ngoại vô danh trỏ trực tiếp sang auth.users để nối chuẩn qua public.profiles (đẹp sơ đồ ERD)
-  ALTER TABLE public.credit_logs     DROP CONSTRAINT IF EXISTS credit_logs_user_id_fkey;
-  ALTER TABLE public.generation_jobs DROP CONSTRAINT IF EXISTS generation_jobs_user_id_fkey;
-  ALTER TABLE public.render_history  DROP CONSTRAINT IF EXISTS render_history_user_id_fkey;
-  ALTER TABLE public.payments        DROP CONSTRAINT IF EXISTS payments_user_id_fkey;
-
-  -- Bổ sung đầy đủ các khóa ngoại đặt tên chuẩn (fk_...) nếu chưa có
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_credit_logs_profile') THEN
-    ALTER TABLE public.credit_logs
-      ADD CONSTRAINT fk_credit_logs_profile
-      FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_credit_logs_ref_usage_log') THEN
-    ALTER TABLE public.credit_logs
-      ADD CONSTRAINT fk_credit_logs_ref_usage_log
-      FOREIGN KEY (ref_usage_log_id) REFERENCES public.credit_logs(id) ON DELETE SET NULL;
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_generation_jobs_profile') THEN
-    ALTER TABLE public.generation_jobs
-      ADD CONSTRAINT fk_generation_jobs_profile
-      FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_generation_jobs_usage_log') THEN
-    ALTER TABLE public.generation_jobs
-      ADD CONSTRAINT fk_generation_jobs_usage_log
-      FOREIGN KEY (usage_log_id) REFERENCES public.credit_logs(id) ON DELETE SET NULL;
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_generation_jobs_video_account') THEN
-    ALTER TABLE public.generation_jobs
-      ADD CONSTRAINT fk_generation_jobs_video_account
-      FOREIGN KEY (account_id) REFERENCES public.video_accounts(id) ON DELETE SET NULL;
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_render_history_profile') THEN
-    ALTER TABLE public.render_history
-      ADD CONSTRAINT fk_render_history_profile
-      FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE;
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_render_history_job') THEN
-    ALTER TABLE public.render_history
-      ADD CONSTRAINT fk_render_history_job
-      FOREIGN KEY (job_id) REFERENCES public.generation_jobs(id) ON DELETE SET NULL;
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_payments_profile') THEN
-    ALTER TABLE public.payments
-      ADD CONSTRAINT fk_payments_profile
-      FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE SET NULL;
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_payments_subscription_plan') THEN
-    ALTER TABLE public.payments
-      ADD CONSTRAINT fk_payments_subscription_plan
-      FOREIGN KEY (plan_id) REFERENCES public.subscription_plans(id) ON DELETE RESTRICT;
-  END IF;
-
-  -- Bổ sung các ràng buộc CHECK / UNIQUE chuẩn nếu bảng đã tồn tại từ trước
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_profiles_credits') THEN
-    ALTER TABLE public.profiles ADD CONSTRAINT chk_profiles_credits CHECK (credits >= 0);
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_generation_jobs_cost') THEN
-    ALTER TABLE public.generation_jobs ADD CONSTRAINT chk_generation_jobs_cost CHECK (cost >= 0);
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_generation_jobs_status') THEN
-    ALTER TABLE public.generation_jobs
-      ADD CONSTRAINT chk_generation_jobs_status
-      CHECK (status IN ('pending', 'processing', 'completed', 'failed'));
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_payments_amount') THEN
-    ALTER TABLE public.payments ADD CONSTRAINT chk_payments_amount CHECK (amount > 0);
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_payments_credits') THEN
-    ALTER TABLE public.payments ADD CONSTRAINT chk_payments_credits CHECK (credits > 0);
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_payments_status') THEN
-    ALTER TABLE public.payments
-      ADD CONSTRAINT chk_payments_status
-      CHECK (status IN ('pending', 'completed', 'failed', 'cancelled'));
-  END IF;
-
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'uq_payments_transfer_code') THEN
-    ALTER TABLE public.payments ADD CONSTRAINT uq_payments_transfer_code UNIQUE (transfer_code);
-  END IF;
-END $$;
-
--- =============================================================================
--- PHẦN 4: CHỈ MỤC TỐI ƯU TRUY VẤN (INDEXES)
--- =============================================================================
-CREATE INDEX IF NOT EXISTS idx_credit_logs_user_created       ON public.credit_logs(user_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_credit_logs_ref_usage          ON public.credit_logs(ref_usage_log_id);
-CREATE INDEX IF NOT EXISTS idx_generation_jobs_user_status    ON public.generation_jobs(user_id, status, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_generation_jobs_status_updated ON public.generation_jobs(status, updated_at);
-CREATE INDEX IF NOT EXISTS idx_generation_jobs_account_id     ON public.generation_jobs(account_id);
-CREATE INDEX IF NOT EXISTS idx_generation_jobs_usage_log_id   ON public.generation_jobs(usage_log_id);
-CREATE INDEX IF NOT EXISTS idx_video_accounts_active_usage    ON public.video_accounts(is_active, usage_count);
-CREATE INDEX IF NOT EXISTS idx_render_history_user_created    ON public.render_history(user_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_render_history_job_id          ON public.render_history(job_id);
-CREATE INDEX IF NOT EXISTS idx_payments_user_created          ON public.payments(user_id, created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_payments_plan_id               ON public.payments(plan_id);
-
--- =============================================================================
--- PHẦN 5: TỪ ĐIỂN DỮ LIỆU (POSTGRESQL COMMENTS ON TABLES & COLUMNS)
--- =============================================================================
-COMMENT ON TABLE  public.subscription_plans            IS 'Danh mục các gói dịch vụ & định mức Credits (chuẩn hóa 3NF).';
-COMMENT ON TABLE  public.profiles                      IS 'Hồ sơ người dùng, số dư Credits và thời hạn gói dịch vụ (1:1 với auth.users).';
-COMMENT ON TABLE  public.credit_logs                   IS 'Sổ cái giao dịch trừ/cộng/hoàn Credits, hỗ trợ truy vết hoàn tiền chống trùng lặp.';
-COMMENT ON TABLE  public.video_accounts                IS 'Kho tài khoản Upstream AI phục vụ xoay vòng tải (Account Pool Rotation).';
-COMMENT ON TABLE  public.generation_jobs               IS 'Quản lý vòng đời tác vụ tạo ảnh AI (pending -> processing -> completed/failed).';
-COMMENT ON TABLE  public.render_history                IS 'Thư viện lưu trữ kết quả ảnh kiến trúc đã render thành công của người dùng.';
-COMMENT ON TABLE  public.payments                      IS 'Đơn hàng thanh toán VietQR nạp Credits và nâng cấp gói dịch vụ.';
-COMMENT ON TABLE  public.contacts                      IS 'Yêu cầu tư vấn và liên hệ từ khách hàng / doanh nghiệp.';
-
-COMMENT ON COLUMN public.credit_logs.ref_usage_log_id  IS 'Khóa ngoại đệ quy trỏ về dòng trừ xu gốc để ngăn hoàn tiền 2 lần.';
-COMMENT ON COLUMN public.generation_jobs.usage_log_id  IS 'Khóa ngoại liên kết giao dịch đã thanh toán trong credit_logs.';
-COMMENT ON COLUMN public.generation_jobs.account_id    IS 'Khóa ngoại ghi nhận tài khoản Upstream trong video_accounts đã xử lý job.';
-COMMENT ON COLUMN public.payments.plan_id              IS 'Khóa ngoại tham chiếu tới gói dịch vụ trong bảng subscription_plans.';
-
--- =============================================================================
--- PHẦN 6: STORED FUNCTIONS / RPC NGHIỆP VỤ (ATOMIC TRANSACTIONS)
--- =============================================================================
-
--- 6.1. Trừ Credits an toàn có khóa dòng (SELECT ... FOR UPDATE) & ghi sổ cái
-CREATE OR REPLACE FUNCTION public.deduct_credits(
-  p_user_id UUID,
-  p_amount  INTEGER,
-  p_reason  TEXT DEFAULT 'AI Image Generation',
-  p_tool_id TEXT DEFAULT 'render'
+create or replace function public.deduct_credits(
+  p_user_id uuid,
+  p_amount integer,
+  p_reason text default 'AI Image Generation',
+  p_tool_id text default 'render'
 )
-RETURNS JSONB
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
-AS $$
-DECLARE
-  v_current_credits INTEGER;
-  v_new_credits     INTEGER;
-  v_usage_log_id    UUID;
-BEGIN
-  IF p_amount IS NULL OR p_amount <= 0 THEN
-    RETURN jsonb_build_object('success', FALSE, 'error', 'INVALID_AMOUNT');
-  END IF;
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_current_credits integer;
+  v_new_credits integer;
+  v_usage_log_id uuid;
+begin
+  if p_amount is null or p_amount <= 0 then
+    return jsonb_build_object('success', false, 'error', 'INVALID_AMOUNT');
+  end if;
 
-  SELECT credits INTO v_current_credits
-  FROM public.profiles
-  WHERE id = p_user_id
-  FOR UPDATE;
+  select credits into v_current_credits
+  from public.profiles
+  where id = p_user_id
+  for update;
 
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', FALSE, 'error', 'PROFILE_NOT_FOUND');
-  END IF;
+  if not found then
+    return jsonb_build_object('success', false, 'error', 'PROFILE_NOT_FOUND');
+  end if;
 
-  IF COALESCE(v_current_credits, 0) < p_amount THEN
-    RETURN jsonb_build_object(
-      'success', FALSE,
-      'error',   'INSUFFICIENT_CREDITS',
-      'credits', COALESCE(v_current_credits, 0)
+  if coalesce(v_current_credits, 0) < p_amount then
+    return jsonb_build_object(
+      'success', false,
+      'error', 'INSUFFICIENT_CREDITS',
+      'credits', coalesce(v_current_credits, 0)
     );
-  END IF;
+  end if;
 
   v_new_credits := v_current_credits - p_amount;
 
-  UPDATE public.profiles
-  SET credits = v_new_credits, updated_at = NOW()
-  WHERE id = p_user_id;
+  update public.profiles
+  set credits = v_new_credits, updated_at = now()
+  where id = p_user_id;
 
-  INSERT INTO public.credit_logs (user_id, tool_id, action, cost)
-  VALUES (p_user_id, COALESCE(p_tool_id, 'render'), COALESCE(p_reason, 'AI Image Generation'), -p_amount)
-  RETURNING id INTO v_usage_log_id;
+  insert into public.credit_logs (user_id, tool_id, action, cost)
+  values (p_user_id, coalesce(p_tool_id, 'render'), coalesce(p_reason, 'AI Image Generation'), -p_amount)
+  returning id into v_usage_log_id;
 
-  RETURN jsonb_build_object(
-    'success',      TRUE,
+  return jsonb_build_object(
+    'success', true,
     'usage_log_id', v_usage_log_id,
-    'credits',      v_new_credits,
-    'deducted',     p_amount
+    'credits', v_new_credits,
+    'deducted', p_amount
   );
-END;
+end;
 $$;
 
--- 6.2. Hoàn Credits chống hoàn trùng (Idempotent Refund theo usage_log_id)
-CREATE OR REPLACE FUNCTION public.refund_credits(
-  p_user_id      UUID,
-  p_amount       INTEGER,
-  p_usage_log_id UUID DEFAULT NULL,
-  p_reason       TEXT DEFAULT 'Refund failed generation'
+create or replace function public.refund_credits(
+  p_user_id uuid,
+  p_amount integer,
+  p_usage_log_id uuid default null,
+  p_reason text default 'Refund failed generation'
 )
-RETURNS JSONB
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
-AS $$
-DECLARE
-  v_new_credits      INTEGER;
-  v_refund_log_id    UUID;
-  v_already_refunded BOOLEAN;
-  v_original_cost    INTEGER;
-  v_effective_refund INTEGER;
-BEGIN
-  IF p_amount IS NULL OR p_amount <= 0 THEN
-    RETURN jsonb_build_object('success', FALSE, 'error', 'INVALID_REFUND_AMOUNT');
-  END IF;
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_new_credits integer;
+  v_refund_log_id uuid;
+  v_already_refunded boolean;
+begin
+  if p_amount is null or p_amount <= 0 then
+    return jsonb_build_object('success', false, 'error', 'INVALID_REFUND_AMOUNT');
+  end if;
 
-  v_effective_refund := p_amount;
+  -- Chống hoàn tiền 2 lần nếu có usage_log_id gốc
+  if p_usage_log_id is not null then
+    select refunded into v_already_refunded
+    from public.credit_logs
+    where id = p_usage_log_id and user_id = p_user_id
+    for update;
 
-  IF p_usage_log_id IS NOT NULL THEN
-    SELECT refunded, cost INTO v_already_refunded, v_original_cost
-    FROM public.credit_logs
-    WHERE id = p_usage_log_id AND user_id = p_user_id
-    FOR UPDATE;
-
-    IF NOT FOUND THEN
-      RETURN jsonb_build_object('success', FALSE, 'error', 'USAGE_LOG_NOT_FOUND');
-    END IF;
-
-    IF v_already_refunded = TRUE THEN
-      SELECT credits INTO v_new_credits FROM public.profiles WHERE id = p_user_id;
-      RETURN jsonb_build_object(
-        'success',          TRUE,
-        'already_refunded', TRUE,
-        'usage_log_id',     p_usage_log_id,
-        'credits',          COALESCE(v_new_credits, 0)
+    if found and v_already_refunded = true then
+      select credits into v_new_credits from public.profiles where id = p_user_id;
+      return jsonb_build_object(
+        'success', true,
+        'already_refunded', true,
+        'usage_log_id', p_usage_log_id,
+        'credits', coalesce(v_new_credits, 0)
       );
-    END IF;
+    end if;
 
-    IF v_original_cost IS NOT NULL AND v_original_cost < 0 THEN
-      v_effective_refund := LEAST(p_amount, ABS(v_original_cost));
-    END IF;
+    if found then
+      update public.credit_logs
+      set refunded = true, refunded_at = now()
+      where id = p_usage_log_id;
+    end if;
+  end if;
 
-    UPDATE public.credit_logs
-    SET refunded = TRUE, refunded_at = NOW()
-    WHERE id = p_usage_log_id;
-  END IF;
+  update public.profiles
+  set credits = coalesce(credits, 0) + p_amount, updated_at = now()
+  where id = p_user_id
+  returning credits into v_new_credits;
 
-  UPDATE public.profiles
-  SET credits = COALESCE(credits, 0) + v_effective_refund, updated_at = NOW()
-  WHERE id = p_user_id
-  RETURNING credits INTO v_new_credits;
+  if not found then
+    return jsonb_build_object('success', false, 'error', 'PROFILE_NOT_FOUND');
+  end if;
 
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('success', FALSE, 'error', 'PROFILE_NOT_FOUND');
-  END IF;
+  insert into public.credit_logs (user_id, tool_id, action, cost, ref_usage_log_id)
+  values (p_user_id, 'refund', coalesce(p_reason, 'Refund failed generation'), p_amount, p_usage_log_id)
+  returning id into v_refund_log_id;
 
-  INSERT INTO public.credit_logs (user_id, tool_id, action, cost, ref_usage_log_id)
-  VALUES (p_user_id, 'refund', COALESCE(p_reason, 'Refund failed generation'), v_effective_refund, p_usage_log_id)
-  RETURNING id INTO v_refund_log_id;
-
-  RETURN jsonb_build_object(
-    'success',               TRUE,
-    'already_refunded',      FALSE,
-    'usage_log_id',          v_refund_log_id,
+  return jsonb_build_object(
+    'success', true,
+    'already_refunded', false,
+    'usage_log_id', v_refund_log_id,
     'original_usage_log_id', p_usage_log_id,
-    'credits',               v_new_credits,
-    'refunded',              v_effective_refund
+    'credits', v_new_credits,
+    'refunded', p_amount
   );
-END;
+end;
 $$;
 
--- 6.3. Tăng và Reset bộ đếm lượt dùng cho Account Pool Rotation
-CREATE OR REPLACE FUNCTION public.increment_video_account_usage(p_account_id TEXT)
-RETURNS VOID
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
-AS $$
-BEGIN
-  UPDATE public.video_accounts
-  SET usage_count = COALESCE(usage_count, 0) + 1,
-      updated_at  = NOW()
-  WHERE id = p_account_id;
-END;
+-- RPC hỗ trợ Account Pool Rotation (chỉ gọi bằng service_role)
+create or replace function public.increment_video_account_usage(p_account_id text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.video_accounts
+  set usage_count = coalesce(usage_count, 0) + 1,
+      updated_at = now()
+  where id = p_account_id;
+end;
 $$;
 
-CREATE OR REPLACE FUNCTION public.reset_video_account_usage()
-RETURNS VOID
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
-AS $$
-BEGIN
-  UPDATE public.video_accounts
-  SET usage_count = 0,
-      updated_at  = NOW()
-  WHERE is_active = TRUE;
-END;
+create or replace function public.reset_video_account_usage()
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.video_accounts
+  set usage_count = 0,
+      updated_at = now()
+  where is_active = true;
+end;
 $$;
 
--- Phân quyền thực thi RPC nghiêm ngặt: chỉ cho phép service_role (Backend Worker)
-REVOKE ALL ON FUNCTION public.deduct_credits(UUID, INTEGER, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.refund_credits(UUID, INTEGER, UUID, TEXT) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.increment_video_account_usage(TEXT)       FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION public.reset_video_account_usage()               FROM PUBLIC, anon, authenticated;
+-- Giới hạn quyền thực thi RPC chỉ cho service_role / authenticated phù hợp
+revoke all on function public.increment_video_account_usage(text) from public, anon, authenticated;
+revoke all on function public.reset_video_account_usage() from public, anon, authenticated;
+revoke all on function public.deduct_credits(uuid, integer, text, text) from public, anon, authenticated;
+revoke all on function public.refund_credits(uuid, integer, uuid, text) from public, anon, authenticated;
+grant execute on function public.deduct_credits(uuid, integer, text, text) to service_role;
+grant execute on function public.refund_credits(uuid, integer, uuid, text) to service_role;
+grant execute on function public.increment_video_account_usage(text) to service_role;
+grant execute on function public.reset_video_account_usage() to service_role;
 
-GRANT EXECUTE ON FUNCTION public.deduct_credits(UUID, INTEGER, TEXT, TEXT) TO service_role;
-GRANT EXECUTE ON FUNCTION public.refund_credits(UUID, INTEGER, UUID, TEXT) TO service_role;
-GRANT EXECUTE ON FUNCTION public.increment_video_account_usage(TEXT)       TO service_role;
-GRANT EXECUTE ON FUNCTION public.reset_video_account_usage()               TO service_role;
+-- =========================================================================
+-- 9. BẬT BẢO MẬT ROW LEVEL SECURITY (RLS)
+-- =========================================================================
+alter table public.profiles enable row level security;
+alter table public.render_history enable row level security;
+alter table public.generation_jobs enable row level security;
+alter table public.video_accounts enable row level security;
+alter table public.payments enable row level security;
+alter table public.credit_logs enable row level security;
+alter table public.contacts enable row level security;
 
--- =============================================================================
--- PHẦN 7: TRIGGERS TỰ ĐỘNG HÓA & BẢO VỆ TOÀN VẸN NGHIỆP VỤ
--- =============================================================================
+-- video_accounts: KHÔNG cấp quyền cho anon/authenticated (chỉ service_role truy cập qua Worker)
 
--- 7.1. Trigger tự động cập nhật cột updated_at mỗi khi sửa bản ghi
-CREATE OR REPLACE FUNCTION public.set_updated_at()
-RETURNS TRIGGER
-LANGUAGE plpgsql
-SET search_path = public
-AS $$
-BEGIN
-  NEW.updated_at := NOW();
-  RETURN NEW;
-END;
-$$;
+drop policy if exists "Users can view own profile" on public.profiles;
+create policy "Users can view own profile" on public.profiles for select using (auth.uid() = id);
 
-DROP TRIGGER IF EXISTS trg_profiles_updated_at        ON public.profiles;
-DROP TRIGGER IF EXISTS trg_generation_jobs_updated_at ON public.generation_jobs;
-DROP TRIGGER IF EXISTS trg_video_accounts_updated_at  ON public.video_accounts;
+drop policy if exists "Users can update own profile" on public.profiles;
+create policy "Users can update own profile" on public.profiles for update using (auth.uid() = id);
 
-CREATE TRIGGER trg_profiles_updated_at
-  BEFORE UPDATE ON public.profiles
-  FOR EACH ROW EXECUTE PROCEDURE public.set_updated_at();
+drop policy if exists "Users can insert own profile" on public.profiles;
+create policy "Users can insert own profile" on public.profiles for insert with check (auth.uid() = id);
 
-CREATE TRIGGER trg_generation_jobs_updated_at
-  BEFORE UPDATE ON public.generation_jobs
-  FOR EACH ROW EXECUTE PROCEDURE public.set_updated_at();
+drop policy if exists "Users can manage own history" on public.render_history;
+create policy "Users can manage own history" on public.render_history for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
-CREATE TRIGGER trg_video_accounts_updated_at
-  BEFORE UPDATE ON public.video_accounts
-  FOR EACH ROW EXECUTE PROCEDURE public.set_updated_at();
+drop policy if exists "Users can manage own generation jobs" on public.generation_jobs;
+create policy "Users can manage own generation jobs" on public.generation_jobs for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
--- 7.2. Trigger bảo vệ cột tài chính trên profiles (chặn client tự sửa credits/plan)
-CREATE OR REPLACE FUNCTION public.protect_profile_billing_columns()
-RETURNS TRIGGER
-LANGUAGE plpgsql
-SET search_path = public
-AS $$
-BEGIN
-  IF CURRENT_USER IN ('anon', 'authenticated') THEN
-    IF TG_OP = 'INSERT' THEN
-      NEW.credits          := 60;
-      NEW.plan             := 'Free';
-      NEW.expiry_date      := 'Không giới hạn';
-      NEW.subscription_end := NULL;
-    ELSIF TG_OP = 'UPDATE' THEN
-      NEW.credits          := OLD.credits;
-      NEW.plan             := OLD.plan;
-      NEW.expiry_date      := OLD.expiry_date;
-      NEW.subscription_end := OLD.subscription_end;
-    END IF;
-  END IF;
-  RETURN NEW;
-END;
-$$;
+drop policy if exists "Users can manage own payments" on public.payments;
+create policy "Users can manage own payments" on public.payments for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
-DROP TRIGGER IF EXISTS trg_protect_profile_billing ON public.profiles;
-CREATE TRIGGER trg_protect_profile_billing
-  BEFORE INSERT OR UPDATE ON public.profiles
-  FOR EACH ROW EXECUTE PROCEDURE public.protect_profile_billing_columns();
+drop policy if exists "Users can view own credit logs" on public.credit_logs;
+create policy "Users can view own credit logs" on public.credit_logs for select using (auth.uid() = user_id);
 
--- 7.3. Trigger kiểm chứng usage_log_id & cost trên generation_jobs
-CREATE OR REPLACE FUNCTION public.protect_generation_job_billing()
-RETURNS TRIGGER
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
-AS $$
-DECLARE
-  v_log_cost INTEGER;
-BEGIN
-  IF CURRENT_USER IN ('anon', 'authenticated') THEN
-    IF TG_OP = 'INSERT' THEN
-      IF NEW.usage_log_id IS NOT NULL THEN
-        SELECT cost INTO v_log_cost
-        FROM public.credit_logs
-        WHERE id = NEW.usage_log_id AND user_id = NEW.user_id AND cost < 0;
+drop policy if exists "Anyone can submit contact" on public.contacts;
+create policy "Anyone can submit contact" on public.contacts for insert with check (true);
 
-        IF NOT FOUND THEN
-          NEW.usage_log_id := NULL;
-          NEW.cost         := 0;
-        ELSE
-          NEW.cost := ABS(v_log_cost);
-        END IF;
-      ELSE
-        NEW.cost := 0;
-      END IF;
-    ELSIF TG_OP = 'UPDATE' THEN
-      NEW.cost         := OLD.cost;
-      NEW.usage_log_id := OLD.usage_log_id;
-    END IF;
-  END IF;
-  RETURN NEW;
-END;
-$$;
+drop policy if exists "Authenticated users can view contacts" on public.contacts;
+create policy "Authenticated users can view contacts" on public.contacts for select using (auth.role() = 'authenticated');
 
-DROP TRIGGER IF EXISTS trg_protect_generation_job_billing ON public.generation_jobs;
-CREATE TRIGGER trg_protect_generation_job_billing
-  BEFORE INSERT OR UPDATE ON public.generation_jobs
-  FOR EACH ROW EXECUTE PROCEDURE public.protect_generation_job_billing();
+-- =========================================================================
+-- 10. STORAGE BUCKETS: assets (lưu kết quả lâu dài) & temp-cdn (ảnh input tạm)
+-- =========================================================================
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values
+  ('assets', 'assets', true, 31457280, array['image/png', 'image/jpeg', 'image/webp']),
+  ('temp-cdn', 'temp-cdn', true, 20971520, array['image/png', 'image/jpeg', 'image/webp'])
+on conflict (id) do nothing;
 
--- 7.4. Trigger khởi tạo hồ sơ mới + tặng 60 Credits khi đăng ký Auth
-CREATE OR REPLACE FUNCTION public.handle_new_user()
-RETURNS TRIGGER
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
-AS $$
-DECLARE
-  v_row_count INTEGER := 0;
-BEGIN
-  INSERT INTO public.profiles (id, name, email, phone, avatar_url, credits, plan, expiry_date, provider)
-  VALUES (
-    NEW.id,
-    COALESCE(NEW.raw_user_meta_data->>'full_name', split_part(NEW.email, '@', 1), 'KTS ArchiPics'),
-    NEW.email,
-    COALESCE(NEW.raw_user_meta_data->>'phone', ''),
-    NEW.raw_user_meta_data->>'avatar_url',
+drop policy if exists "Public read assets" on storage.objects;
+create policy "Public read assets" on storage.objects for select using (bucket_id in ('assets', 'temp-cdn'));
+
+drop policy if exists "Users upload own assets" on storage.objects;
+create policy "Users upload own assets" on storage.objects for insert
+with check (
+  bucket_id in ('assets', 'temp-cdn')
+  and auth.role() = 'authenticated'
+  and (storage.foldername(name))[1] = auth.uid()::text
+);
+
+drop policy if exists "Users delete own assets" on storage.objects;
+create policy "Users delete own assets" on storage.objects for delete
+using (
+  bucket_id in ('assets', 'temp-cdn')
+  and auth.role() = 'authenticated'
+  and (storage.foldername(name))[1] = auth.uid()::text
+);
+
+-- =========================================================================
+-- 11. TRIGGER KHỞI TẠO HỒ SƠ MỚI + 60 CREDITS
+-- =========================================================================
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer set search_path = public
+as $$
+begin
+  insert into public.profiles (id, name, email, phone, avatar_url, credits, plan, expiry_date, provider)
+  values (
+    new.id,
+    coalesce(new.raw_user_meta_data->>'full_name', split_part(new.email, '@', 1), 'KTS ArchiPics'),
+    new.email,
+    coalesce(new.raw_user_meta_data->>'phone', ''),
+    new.raw_user_meta_data->>'avatar_url',
     60,
     'Free',
     'Không giới hạn',
-    COALESCE(NEW.raw_app_meta_data->>'provider', 'supabase')
+    coalesce(new.raw_app_meta_data->>'provider', 'supabase')
   )
-  ON CONFLICT (id) DO NOTHING;
+  on conflict (id) do update set
+    phone = coalesce(excluded.phone, public.profiles.phone),
+    updated_at = now();
 
-  GET DIAGNOSTICS v_row_count = ROW_COUNT;
+  insert into public.credit_logs (user_id, tool_id, action, cost)
+  values (new.id, 'welcome', 'Tặng 60 Credits khởi tạo tài khoản mới', 60);
 
-  IF v_row_count > 0 THEN
-    INSERT INTO public.credit_logs (user_id, tool_id, action, cost)
-    VALUES (NEW.id, 'welcome', 'Tặng 60 Credits khởi tạo tài khoản mới', 60);
-  END IF;
-
-  RETURN NEW;
-END;
+  return new;
+end;
 $$;
 
-DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
-CREATE TRIGGER on_auth_user_created
-  AFTER INSERT ON auth.users
-  FOR EACH ROW EXECUTE PROCEDURE public.handle_new_user();
-
--- =============================================================================
--- PHẦN 8: VIEW BÁO CÁO THỐNG KÊ NGƯỜI DÙNG (TÔN TRỌNG RLS VỚI SECURITY INVOKER)
--- =============================================================================
-CREATE OR REPLACE VIEW public.v_user_generation_summary
-WITH (security_invoker = true)
-AS
-SELECT
-  p.id                                                            AS user_id,
-  p.name                                                          AS full_name,
-  p.email,
-  p.plan,
-  p.credits                                                       AS current_credits,
-  COUNT(j.id)                                                     AS total_jobs,
-  COUNT(j.id) FILTER (WHERE j.status = 'completed')               AS completed_jobs,
-  COUNT(j.id) FILTER (WHERE j.status = 'failed')                  AS failed_jobs,
-  COALESCE(SUM(j.cost) FILTER (WHERE j.status = 'completed'), 0)  AS total_credits_spent,
-  MAX(j.created_at)                                               AS last_generated_at
-FROM public.profiles p
-LEFT JOIN public.generation_jobs j ON j.user_id = p.id
-GROUP BY p.id, p.name, p.email, p.plan, p.credits;
-
-COMMENT ON VIEW public.v_user_generation_summary IS 'Thống kê tổng số lần tạo ảnh, tỉ lệ thành công và tổng xu đã chi của từng người dùng.';
-
--- =============================================================================
--- PHẦN 9: BẢO MẬT ROW LEVEL SECURITY (RLS) & SUPABASE STORAGE BUCKETS
--- =============================================================================
-ALTER TABLE public.subscription_plans ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.profiles           ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.credit_logs        ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.video_accounts     ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.generation_jobs    ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.render_history     ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.payments           ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.contacts           ENABLE ROW LEVEL SECURITY;
-
--- video_accounts: Không mở policy cho anon/authenticated (chỉ service_role truy cập)
-
--- subscription_plans: Công khai đọc danh sách gói đang hoạt động
-DROP POLICY IF EXISTS "Public can view active plans" ON public.subscription_plans;
-CREATE POLICY "Public can view active plans" ON public.subscription_plans
-  FOR SELECT USING (is_active = TRUE);
-
--- profiles
-DROP POLICY IF EXISTS "Users can view own profile"   ON public.profiles;
-DROP POLICY IF EXISTS "Users can update own profile" ON public.profiles;
-DROP POLICY IF EXISTS "Users can insert own profile" ON public.profiles;
-
-CREATE POLICY "Users can view own profile"   ON public.profiles FOR SELECT USING (auth.uid() = id);
-CREATE POLICY "Users can update own profile" ON public.profiles FOR UPDATE USING (auth.uid() = id) WITH CHECK (auth.uid() = id);
-CREATE POLICY "Users can insert own profile" ON public.profiles FOR INSERT WITH CHECK (auth.uid() = id);
-
--- render_history
-DROP POLICY IF EXISTS "Users can manage own history" ON public.render_history;
-CREATE POLICY "Users can manage own history" ON public.render_history
-  FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
-
--- generation_jobs
-DROP POLICY IF EXISTS "Users can manage own generation jobs" ON public.generation_jobs;
-CREATE POLICY "Users can manage own generation jobs" ON public.generation_jobs
-  FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
-
--- payments (chỉ xem đơn của mình và tạo đơn pending; xác nhận thanh toán do server xử lý)
-DROP POLICY IF EXISTS "Users can manage own payments"         ON public.payments;
-DROP POLICY IF EXISTS "Users can view own payments"           ON public.payments;
-DROP POLICY IF EXISTS "Users can create own pending payments" ON public.payments;
-
-CREATE POLICY "Users can view own payments" ON public.payments
-  FOR SELECT USING (auth.uid() = user_id);
-
-CREATE POLICY "Users can create own pending payments" ON public.payments
-  FOR INSERT WITH CHECK (auth.uid() = user_id AND status = 'pending');
-
--- credit_logs (chỉ đọc nhật ký của chính mình)
-DROP POLICY IF EXISTS "Users can manage own credit logs" ON public.credit_logs;
-DROP POLICY IF EXISTS "Users can view own credit logs"   ON public.credit_logs;
-CREATE POLICY "Users can view own credit logs" ON public.credit_logs
-  FOR SELECT USING (auth.uid() = user_id);
-
--- contacts (cho phép gửi form liên hệ; chỉ admin/service_role được đọc)
-DROP POLICY IF EXISTS "Anyone can submit contact"          ON public.contacts;
-DROP POLICY IF EXISTS "Authenticated users can view contacts" ON public.contacts;
-CREATE POLICY "Anyone can submit contact" ON public.contacts
-  FOR INSERT WITH CHECK (TRUE);
-
--- Storage Buckets: assets (30MB) & temp-cdn (20MB)
-INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-VALUES
-  ('assets',   'assets',   TRUE, 31457280, ARRAY['image/png', 'image/jpeg', 'image/webp']),
-  ('temp-cdn', 'temp-cdn', TRUE, 20971520, ARRAY['image/png', 'image/jpeg', 'image/webp'])
-ON CONFLICT (id) DO UPDATE SET
-  public             = EXCLUDED.public,
-  file_size_limit    = EXCLUDED.file_size_limit,
-  allowed_mime_types = EXCLUDED.allowed_mime_types;
-
-DROP POLICY IF EXISTS "Public read assets"       ON storage.objects;
-DROP POLICY IF EXISTS "Users upload own assets"  ON storage.objects;
-DROP POLICY IF EXISTS "Users update own assets"  ON storage.objects;
-DROP POLICY IF EXISTS "Users delete own assets"  ON storage.objects;
-
-CREATE POLICY "Public read assets" ON storage.objects
-  FOR SELECT USING (bucket_id IN ('assets', 'temp-cdn'));
-
-CREATE POLICY "Users upload own assets" ON storage.objects
-  FOR INSERT WITH CHECK (
-    bucket_id IN ('assets', 'temp-cdn')
-    AND auth.role() = 'authenticated'
-    AND (storage.foldername(name))[1] = auth.uid()::TEXT
-  );
-
-CREATE POLICY "Users update own assets" ON storage.objects
-  FOR UPDATE USING (
-    bucket_id IN ('assets', 'temp-cdn')
-    AND auth.role() = 'authenticated'
-    AND (storage.foldername(name))[1] = auth.uid()::TEXT
-  ) WITH CHECK (
-    bucket_id IN ('assets', 'temp-cdn')
-    AND auth.role() = 'authenticated'
-    AND (storage.foldername(name))[1] = auth.uid()::TEXT
-  );
-
-CREATE POLICY "Users delete own assets" ON storage.objects
-  FOR DELETE USING (
-    bucket_id IN ('assets', 'temp-cdn')
-    AND auth.role() = 'authenticated'
-    AND (storage.foldername(name))[1] = auth.uid()::TEXT
-  );
-
--- Làm mới Schema Cache của Supabase PostgREST ngay sau khi chạy
-NOTIFY pgrst, 'reload schema';
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute procedure public.handle_new_user();

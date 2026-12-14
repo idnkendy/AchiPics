@@ -47,7 +47,6 @@ export interface UserProfileData {
 
 export interface HistoryItem {
   id: string;
-  jobId?: string;
   tool: string;
   toolName?: string;
   prompt: string;

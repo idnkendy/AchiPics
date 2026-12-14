@@ -8,8 +8,7 @@
 
 import { forceRefreshAccessToken, getAccessToken } from './authCache';
 
-const DEFAULT_GATEWAY_URL = 'https://icy-paper-e9f5.idnkendy.workers.dev';
-const GATEWAY_BASE = (import.meta.env.VITE_API_GATEWAY_URL || DEFAULT_GATEWAY_URL).replace(/\/+$/, '');
+const GATEWAY_BASE = (import.meta.env.VITE_API_GATEWAY_URL || '').replace(/\/+$/, '');
 
 export class ApiRequestError extends Error {
   status: number;
