@@ -3,27 +3,47 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import { AppProvider, PROTECTED_ROUTES, useApp } from './context/AppContext';
 import { Homepage } from './components/home/Homepage';
 import { AppHeader } from './components/layout/AppHeader';
 import { NavigationBar } from './components/layout/NavigationBar';
-import { ImageGenerator } from './components/tools/ImageGenerator';
-import { FloorPlan } from './components/tools/FloorPlan';
-import { Renovation } from './components/tools/Renovation';
-import { ViewSync } from './components/tools/ViewSync';
-import { ImageEditor } from './components/tools/ImageEditor';
-import { ExtendedToolsDashboard } from './components/tools/ExtendedToolsDashboard';
-import { PublicPricing } from './components/pages/PublicPricing';
-import { PaymentPage } from './components/pages/PaymentPage';
 import { AuthPage } from './components/pages/AuthPage';
-import { HistoryPanel } from './components/pages/HistoryPanel';
-import { UserProfile } from './components/pages/UserProfile';
-import { ContactPage } from './components/pages/ContactPage';
-import { TermsPage } from './components/pages/TermsPage';
-import { PrivacyPolicyPage } from './components/pages/PrivacyPolicyPage';
 
-const AppContent: React.FC = () => {
+// Code-split heavy workspace tools & secondary pages so the landing page loads fast
+const named = <T extends Record<string, any>, K extends keyof T>(loader: () => Promise<T>, key: K) =>
+  lazy(() => loader().then((m) => ({ default: m[key] })));
+
+const ImageGenerator = named(() => import('./components/tools/ImageGenerator'), 'ImageGenerator');
+const FloorPlan = named(() => import('./components/tools/FloorPlan'), 'FloorPlan');
+const Renovation = named(() => import('./components/tools/Renovation'), 'Renovation');
+const ViewSync = named(() => import('./components/tools/ViewSync'), 'ViewSync');
+const ImageEditor = named(() => import('./components/tools/ImageEditor'), 'ImageEditor');
+const ExtendedToolsDashboard = named(
+  () => import('./components/tools/ExtendedToolsDashboard'),
+  'ExtendedToolsDashboard'
+);
+const PublicPricing = named(() => import('./components/pages/PublicPricing'), 'PublicPricing');
+const PaymentPage = named(() => import('./components/pages/PaymentPage'), 'PaymentPage');
+const HistoryPanel = named(() => import('./components/pages/HistoryPanel'), 'HistoryPanel');
+const UserProfile = named(() => import('./components/pages/UserProfile'), 'UserProfile');
+const ContactPage = named(() => import('./components/pages/ContactPage'), 'ContactPage');
+const TermsPage = named(() => import('./components/pages/TermsPage'), 'TermsPage');
+const PrivacyPolicyPage = named(() => import('./components/pages/PrivacyPolicyPage'), 'PrivacyPolicyPage');
+
+const PageLoader: React.FC = () => (
+  <div className="min-h-[60vh] flex items-center justify-center">
+    <span className="w-8 h-8 rounded-full border-2 border-[#C2AC84] border-t-transparent animate-spin" />
+  </div>
+);
+
+const AppContent: React.FC = () => (
+  <Suspense fallback={<PageLoader />}>
+    <AppRoutes />
+  </Suspense>
+);
+
+const AppRoutes: React.FC = () => {
   const { activeRoute, activeMainTool, activeExtendedTool, user, isAuthLoading } = useApp();
 
   // 1. Public standalone pages
@@ -81,21 +101,23 @@ const AppContent: React.FC = () => {
 
       {/* Main workspace container with 116px top offset for header + floating subnav */}
       <main className="pt-[116px] flex-1 flex flex-col">
-        {activeRoute === '/history' ? (
-          <HistoryPanel />
-        ) : activeRoute === '/profile' ? (
-          <UserProfile />
-        ) : activeExtendedTool ? (
-          <ExtendedToolsDashboard />
-        ) : (
-          <>
-            {activeMainTool === 'render' && <ImageGenerator />}
-            {activeMainTool === 'floorplan' && <FloorPlan />}
-            {activeMainTool === 'renovation' && <Renovation />}
-            {activeMainTool === 'viewsync' && <ViewSync />}
-            {activeMainTool === 'editor' && <ImageEditor />}
-          </>
-        )}
+        <Suspense fallback={<PageLoader />}>
+          {activeRoute === '/history' ? (
+            <HistoryPanel />
+          ) : activeRoute === '/profile' ? (
+            <UserProfile />
+          ) : activeExtendedTool ? (
+            <ExtendedToolsDashboard />
+          ) : (
+            <>
+              {activeMainTool === 'render' && <ImageGenerator />}
+              {activeMainTool === 'floorplan' && <FloorPlan />}
+              {activeMainTool === 'renovation' && <Renovation />}
+              {activeMainTool === 'viewsync' && <ViewSync />}
+              {activeMainTool === 'editor' && <ImageEditor />}
+            </>
+          )}
+        </Suspense>
       </main>
     </div>
   );
