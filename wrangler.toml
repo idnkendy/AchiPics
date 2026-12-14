@@ -14,3 +14,15 @@ crons = ["*/2 * * * *"]
 ALLOWED_ORIGINS = ""
 # Optional extra allowed hosts for /proxy-download & persist_asset
 PROXY_ALLOWED_HOSTS = ""
+
+# Required Secrets — set via Cloudflare Dashboard (Settings -> Variables & Secrets) or `wrangler secret put <NAME>`:
+#   SUPABASE_URL
+#   SUPABASE_ANON_KEY
+#   SUPABASE_SERVICE_ROLE_KEY
+#   PLENXAPI_API_KEY
+#   NANOPICS_V3_AUTH
+#   HHTECH_API_KEY
+#   OPENAI_API_KEY
+#   TRAMSANGTAO_API_KEY
+#   PLENXAI_API_KEY
+

@@ -2,6 +2,18 @@ import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { Sparkles, Search, Download, Trash2, Bookmark, Calendar } from 'lucide-react';
 import { ImageZoomModal } from '../common/ImageZoomModal';
+import { getProxyDownloadUrl } from '../../services/ai/imageProcessing';
+
+const formatHistoryDate = (value: string): string => {
+  if (!value) return '';
+  if (/^\d{4}-\d{2}-\d{2}/.test(value)) {
+    const parsed = new Date(value);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toLocaleDateString('vi-VN');
+    }
+  }
+  return value.split(' ')[0];
+};
 
 export const HistoryPanel: React.FC = () => {
   const { historyList, toggleFavorite, deleteHistoryItem, setActiveRoute } = useApp();
@@ -129,7 +141,7 @@ export const HistoryPanel: React.FC = () => {
                   <div className="mt-3 pt-2.5 border-t border-[#E2D9C8] dark:border-[#24304A] flex items-center justify-between text-[11px] text-[#57657E] dark:text-[#9AA3B5]">
                     <span className="flex items-center gap-1">
                       <Calendar className="w-3 h-3 text-[#8E733D] dark:text-[#D9C9A3]" />
-                      <span>{item.createdAt.split(' ')[0]}</span>
+                      <span>{formatHistoryDate(item.createdAt)}</span>
                     </span>
 
                     <div className="flex items-center gap-1">
@@ -144,7 +156,11 @@ export const HistoryPanel: React.FC = () => {
                       </button>
 
                       <a
-                        href={item.resultImage}
+                        href={
+                          /^https?:\/\//i.test(item.resultImage)
+                            ? getProxyDownloadUrl(item.resultImage)
+                            : item.resultImage
+                        }
                         download={`ACHIPICS_${item.id}.png`}
                         className="p-1.5 rounded-lg hover:bg-[#F0EAE0] dark:hover:bg-white/10 text-[#57657E] dark:text-[#9AA3B5] hover:text-[#121D30] dark:hover:text-[#F1ECE2]"
                         title="Tải về"

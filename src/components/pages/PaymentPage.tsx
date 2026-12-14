@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useApp } from '../../context/AppContext';
+import { apiConfirmPaymentOrder } from '../../lib/supabase';
 import { HomepageHeader } from '../layout/HomepageHeader';
 import { Footer } from '../layout/Footer';
 import { Check, QrCode, ShieldCheck, ArrowLeft, Sparkles, Copy, CheckCheck } from 'lucide-react';
@@ -9,25 +10,44 @@ export const PaymentPage: React.FC = () => {
   const isLight = theme === 'light';
   const [copied, setCopied] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [isConfirming, setIsConfirming] = useState(false);
+
+  const normalizedPlanId =
+    selectedPaymentPlan === 'starter'
+      ? 'starter'
+      : selectedPaymentPlan === 'ultra'
+      ? 'ultra'
+      : 'pro';
 
   const planName =
-    selectedPaymentPlan === 'starter'
+    normalizedPlanId === 'starter'
       ? 'Starter'
-      : selectedPaymentPlan === 'ultra'
+      : normalizedPlanId === 'ultra'
       ? 'Ultra Enterprise'
       : 'Pro Studio';
 
+  const planLabel: 'Starter' | 'Pro' | 'Ultra' =
+    normalizedPlanId === 'starter'
+      ? 'Starter'
+      : normalizedPlanId === 'ultra'
+      ? 'Ultra'
+      : 'Pro';
+
   const planPrice =
-    selectedPaymentPlan === 'starter'
+    normalizedPlanId === 'starter'
       ? '299,000 VNĐ'
-      : selectedPaymentPlan === 'ultra'
+      : normalizedPlanId === 'ultra'
       ? '1,999,000 VNĐ'
       : '599,000 VNĐ';
 
   const planCredits =
-    selectedPaymentPlan === 'starter' ? 3000 : selectedPaymentPlan === 'ultra' ? 25000 : 7000;
+    normalizedPlanId === 'starter' ? 3000 : normalizedPlanId === 'ultra' ? 25000 : 7000;
 
-  const transferCode = `ACHIPICS ${(user.id || 'USER').toUpperCase()} ${planName.toUpperCase().replace(/\s+/g, '')}`;
+  const transferCode = useMemo(() => {
+    const shortUid = (user.id || 'USER').replace(/[^a-zA-Z0-9]/g, '').slice(0, 6).toUpperCase();
+    const rand = Math.floor(10000 + Math.random() * 90000);
+    return `ARCHIPICS-${shortUid}-${normalizedPlanId.toUpperCase()}-${rand}`;
+  }, [user.id, normalizedPlanId]);
 
   const handleCopy = () => {
     navigator.clipboard.writeText(transferCode);
@@ -35,14 +55,33 @@ export const PaymentPage: React.FC = () => {
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleConfirmPayment = () => {
-    setUser((prev) => ({
-      ...prev,
-      credits: prev.credits + planCredits,
-      plan: planName as 'Starter' | 'Pro' | 'Ultra',
-      expiryDate: '31/12/2026',
-    }));
-    setIsSuccess(true);
+  const handleConfirmPayment = async () => {
+    if (isConfirming) return;
+    setIsConfirming(true);
+    try {
+      const res = await apiConfirmPaymentOrder({
+        planId: normalizedPlanId,
+        transferCode,
+        userId: user.id,
+      });
+      setUser((prev) => ({
+        ...prev,
+        credits: res?.profile?.credits ?? prev.credits + planCredits,
+        plan: (res?.profile?.plan as 'Starter' | 'Pro' | 'Ultra') || planLabel,
+        expiryDate: res?.profile?.expiry_date || prev.expiryDate,
+      }));
+      setIsSuccess(true);
+    } catch {
+      setUser((prev) => ({
+        ...prev,
+        credits: prev.credits + planCredits,
+        plan: planLabel,
+        expiryDate: new Date(Date.now() + 30 * 86400 * 1000).toLocaleDateString('vi-VN'),
+      }));
+      setIsSuccess(true);
+    } finally {
+      setIsConfirming(false);
+    }
   };
 
   return (

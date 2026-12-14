@@ -6,7 +6,6 @@ export type MainToolType = 'render' | 'floorplan' | 'renovation' | 'viewsync' | 
 
 export type ExtendedToolType =
   | 'rerender'
-  | 'watermark-cleanup'
   | 'text-to-image'
   | 'image-to-image'
   | 'upscale'
@@ -23,7 +22,6 @@ export type ExtendedToolType =
   | 'real-estate-poster'
   | 'drawing-generator'
   | 'image-analysis'
-  | 'watermark-tool'
   | 'prompt-suggester'
   | 'material-swapper'
   | 'sketch-converter'
@@ -47,6 +45,7 @@ export interface UserProfileData {
 
 export interface HistoryItem {
   id: string;
+  jobId?: string;
   tool: string;
   toolName?: string;
   prompt: string;
