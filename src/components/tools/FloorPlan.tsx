@@ -2,10 +2,12 @@ import React from 'react';
 import { ARCH_ASSETS } from '../../data/mockAssets';
 import { StudioWorkspace } from './StudioWorkspace';
 
-import floorplanIsoImg from '../../assets/images/floorplan_iso_1794989299592.jpg';
-import modeInteriorImg from '../../assets/images/mode_interior_1794987578425.jpg';
-import modeUrbanImg from '../../assets/images/mode_urban_1794987578552.jpg';
-import modeLandscapeImg from '../../assets/images/mode_landscape_1794987579660.jpg';
+import { DEMO_IMAGES } from '../../data/demoImages';
+
+const floorplanIsoImg = DEMO_IMAGES.floorplanIso;
+const modeInteriorImg = DEMO_IMAGES.modeInterior;
+const modeUrbanImg = DEMO_IMAGES.modeUrban;
+const modeLandscapeImg = DEMO_IMAGES.modeLandscape;
 
 export const FloorPlan: React.FC = () => {
   return (
@@ -48,10 +50,10 @@ export const FloorPlan: React.FC = () => {
       uploadDragText="Kéo thả ảnh mặt bằng 2D vào đây"
       uploadFormatsText="Hỗ trợ PNG, JPG, bản xuất CAD/Revit độ nét cao"
       samples={[
-        { title: 'Mặt bằng căn hộ 2 phòng ngủ', image: ARCH_ASSETS.renovationBefore },
+        { title: 'Mặt bằng căn hộ 2D (CAD)', image: ARCH_ASSETS.floorPlan2D },
+        { title: 'Mặt bằng sân vườn biệt thự 2D', image: DEMO_IMAGES.landscapePlan2d },
         { title: 'Mẫu 3D Isometric hoàn thiện', image: floorplanIsoImg },
-        { title: 'Mặt bằng phòng khách mở', image: modeInteriorImg },
-        { title: 'Mặt bằng sân vườn biệt thự', image: modeLandscapeImg },
+        { title: 'Bản vẽ mặt đứng tham chiếu', image: DEMO_IMAGES.elevationDrawing },
       ]}
       promptTitle="2. Mô tả không gian & vật liệu 3D"
       promptPlaceholder="Ví dụ: Mặt bằng căn hộ 120m2 phong cách Japandi, sàn gỗ sồi sáng, tường cắt lửng trắng sạch, ánh nắng ban ngày dịu nhẹ..."
@@ -137,12 +139,6 @@ export const FloorPlan: React.FC = () => {
           ],
         },
       ]}
-      resultPoolsByMode={{
-        arch: [floorplanIsoImg, ARCH_ASSETS.floorPlan3D, modeInteriorImg, modeLandscapeImg],
-        interior: [floorplanIsoImg, modeInteriorImg, ARCH_ASSETS.floorPlan3D, ARCH_ASSETS.heroInterior],
-        urban: [modeUrbanImg, floorplanIsoImg, ARCH_ASSETS.landscapeUrban, ARCH_ASSETS.floorPlan3D],
-        landscape: [modeLandscapeImg, floorplanIsoImg, ARCH_ASSETS.landscapeUrban, ARCH_ASSETS.floorPlan3D],
-      }}
       comparatorBeforeLabel="3D AI"
       comparatorAfterLabel="2D GỐC"
       emptyHintText="Tải ảnh mặt bằng 2D ở Bước 1 hoặc chọn ảnh mẫu, tùy chỉnh vật liệu rồi bấm BẮT ĐẦU RENDER để dựng phối cảnh 3D."
