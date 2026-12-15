@@ -2,10 +2,12 @@ import React from 'react';
 import { ARCH_ASSETS } from '../../data/mockAssets';
 import { StudioWorkspace } from './StudioWorkspace';
 
-import renoFacadeImg from '../../assets/images/renovation_facade_1794989362282.jpg';
-import modeInteriorImg from '../../assets/images/mode_interior_1794987578425.jpg';
-import modeLandscapeImg from '../../assets/images/mode_landscape_1794987579660.jpg';
-import modeArchImg from '../../assets/images/mode_architecture_1794987577559.jpg';
+import { DEMO_IMAGES } from '../../data/demoImages';
+
+const renoFacadeImg = DEMO_IMAGES.renovationFacade;
+const modeInteriorImg = DEMO_IMAGES.modeInterior;
+const modeLandscapeImg = DEMO_IMAGES.modeLandscape;
+const modeArchImg = DEMO_IMAGES.modeArchitecture;
 
 export const Renovation: React.FC = () => {
   return (
@@ -34,7 +36,7 @@ export const Renovation: React.FC = () => {
           title: 'Cải tạo Phòng bếp',
           desc: 'Thiết kế lại hệ tủ bếp, bàn đảo đá và ánh sáng hiện đại từ ảnh phòng cũ.',
           icon: 'countertops',
-          image: ARCH_ASSETS.heroInterior,
+          image: DEMO_IMAGES.kitchenModern,
         },
         {
           id: 'garden',
@@ -48,10 +50,10 @@ export const Renovation: React.FC = () => {
       uploadDragText="Kéo thả ảnh hiện trạng cần cải tạo"
       uploadFormatsText="Ảnh chụp điện thoại, hiện trạng nhà cũ hoặc ảnh flycam"
       samples={[
-        { title: 'Hiện trạng mặt tiền nhà cũ', image: ARCH_ASSETS.renovationBefore },
-        { title: 'Mặt tiền nhiệt đới sau cải tạo', image: renoFacadeImg },
-        { title: 'Không gian phòng khách hiện đại', image: modeInteriorImg },
-        { title: 'Sân vườn biệt thự sau cải tạo', image: modeLandscapeImg },
+        { title: 'Hiện trạng mặt tiền nhà phố cũ', image: ARCH_ASSETS.renovationBefore },
+        { title: 'Hiện trạng phòng khách xuống cấp', image: DEMO_IMAGES.renoLivingBefore },
+        { title: 'Sân sau bỏ trống chưa cải tạo', image: DEMO_IMAGES.renoYardBefore },
+        { title: 'Mặt tiền nhiệt đới (tham chiếu sau cải tạo)', image: renoFacadeImg },
       ]}
       promptTitle="2. Mô tả phương án cải tạo"
       promptPlaceholder="Ví dụ: Giữ nguyên vị trí cột và sàn tầng, ốp mới lam gỗ nhựa ngoài trời kết hợp đá travertine sáng, thêm ban công cây xanh và đèn hắt tường..."
@@ -137,12 +139,6 @@ export const Renovation: React.FC = () => {
           ],
         },
       ]}
-      resultPoolsByMode={{
-        facade: [renoFacadeImg, modeArchImg, ARCH_ASSETS.renovationAfter, ARCH_ASSETS.heroVilla],
-        living: [modeInteriorImg, ARCH_ASSETS.heroInterior, renoFacadeImg, modeArchImg],
-        kitchen: [modeInteriorImg, ARCH_ASSETS.heroInterior, renoFacadeImg, modeLandscapeImg],
-        garden: [modeLandscapeImg, renoFacadeImg, ARCH_ASSETS.landscapeUrban, modeArchImg],
-      }}
       comparatorBeforeLabel="SAU CẢI TẠO"
       comparatorAfterLabel="HIỆN TRẠNG"
       emptyHintText="Tải ảnh hiện trạng công trình ở Bước 1, chọn phong cách mới rồi bấm BẮT ĐẦU RENDER để xem phương án cải tạo."
