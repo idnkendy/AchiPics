@@ -2,6 +2,16 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { BeforeAfterSlider } from '../common/BeforeAfterSlider';
 import { ImageZoomModal } from '../common/ImageZoomModal';
+import { useImageGeneration } from '../../hooks/useImageGeneration';
+import {
+  calculateUnitCost,
+  getProxyDownloadUrl,
+  GptMode,
+  ImageResolution,
+  isSafeDisplayUrl,
+  ModelKind,
+} from '../../services/ai';
+import { buildToolPrompt, toolRequiresSource } from '../../services/ai/toolPrompts';
 
 export interface StudioModeCard {
   id: string;
@@ -130,10 +140,10 @@ const NANO_BANANA_TIERS: {
   desc: string;
   cost: number;
 }[] = [
-  { key: 'Standard', badge: 'Nhanh', name: 'Standard', desc: 'Xem nhanh bố cục và khối', cost: 10 },
-  { key: '1K', badge: 'Chi tiết', name: '1K', desc: 'Cân bằng tốc độ và độ nét', cost: 15 },
-  { key: '2K', badge: 'Sắc nét', name: '2K', desc: 'Chuẩn trình bày chủ đầu tư', cost: 25 },
-  { key: '4K', badge: 'Siêu thực', name: '4K', desc: 'Chất lượng studio in ấn', cost: 40 },
+  { key: 'Standard', badge: 'Nhanh', name: 'Standard', desc: 'Xem nhanh bố cục và khối', cost: calculateUnitCost({ modelType: 'image', resolution: 'Standard' }) },
+  { key: '1K', badge: 'Chi tiết', name: '1K', desc: 'Cân bằng tốc độ và độ nét', cost: calculateUnitCost({ modelType: 'image', resolution: '1K' }) },
+  { key: '2K', badge: 'Sắc nét', name: '2K', desc: 'Chuẩn trình bày chủ đầu tư', cost: calculateUnitCost({ modelType: 'image', resolution: '2K' }) },
+  { key: '4K', badge: 'Siêu thực', name: '4K', desc: 'Chất lượng studio in ấn', cost: calculateUnitCost({ modelType: 'image', resolution: '4K' }) },
 ];
 
 const GPT2_TIERS: {
@@ -143,9 +153,24 @@ const GPT2_TIERS: {
   desc: string;
   cost: number;
 }[] = [
-  { key: 'Cơ bản', badge: 'Nhanh', name: 'Cơ bản', desc: 'Kết xuất ổn định, tiết kiệm xu', cost: 15 },
-  { key: 'Cao cấp', badge: 'Studio', name: 'Cao cấp', desc: 'Chi tiết vật liệu & ánh sáng sâu', cost: 40 },
+  { key: 'Cơ bản', badge: 'Nhanh', name: 'Cơ bản', desc: 'Kết xuất ổn định, tiết kiệm xu', cost: calculateUnitCost({ modelType: 'gpt', gptMode: 'low' }) },
+  { key: 'Cao cấp', badge: 'Studio', name: 'Cao cấp', desc: 'Chi tiết vật liệu & ánh sáng sâu', cost: calculateUnitCost({ modelType: 'gpt', gptMode: 'medium' }) },
 ];
+
+/** Maps the Studio UI model/tier selection onto the real generation pipeline parameters. */
+function mapStudioModel(
+  aiModel: StudioModelType,
+  resolution: StudioResolutionKey
+): { modelType: ModelKind; resolution: ImageResolution; gptMode: GptMode } {
+  if (aiModel === 'gpt-2') {
+    return { modelType: 'gpt', resolution: '1K', gptMode: resolution === 'Cao cấp' ? 'medium' : 'low' };
+  }
+  const res: ImageResolution =
+    resolution === 'Standard' || resolution === '1K' || resolution === '2K' || resolution === '4K'
+      ? resolution
+      : '2K';
+  return { modelType: 'image', resolution: res, gptMode: 'low' };
+}
 
 const ASPECT_RATIOS = ['1:1', '4:3', '3:4', '16:9', '9:16'];
 
@@ -178,7 +203,8 @@ export interface StudioToolConfig {
   defaultPrompt: string;
   autoPromptsByMode: Record<string, string[]>;
   optionGroups: StudioOptionGroup[];
-  resultPoolsByMode: Record<string, string[]>;
+  /** @deprecated Results now come from the real AI pipeline; kept only for backwards compatibility. */
+  resultPoolsByMode?: Record<string, string[]>;
   comparatorBeforeLabel?: string;
   comparatorAfterLabel?: string;
   emptyHintText: string;
@@ -191,6 +217,10 @@ export interface StudioToolConfig {
   renderExtraTopBarLeft?: (ctx: StudioViewportContext) => React.ReactNode;
   onGenerationSuccess?: () => void;
   onUploadedImageChange?: (img: string | null) => void;
+  /** Optional mask composite (original + RED mask overlay). Return null when no mask was drawn. */
+  maskProvider?: (sourceImage: string) => Promise<string | null>;
+  /** Override whether an input image is mandatory (defaults per toolId). */
+  requiresSourceImage?: boolean;
 }
 
 export const StudioWorkspace: React.FC<StudioToolConfig> = ({
@@ -212,7 +242,6 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
   defaultPrompt,
   autoPromptsByMode,
   optionGroups,
-  resultPoolsByMode,
   comparatorBeforeLabel = 'AI',
   comparatorAfterLabel = 'GỐC',
   emptyHintText,
@@ -225,8 +254,21 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
   renderExtraTopBarLeft,
   onGenerationSuccess,
   onUploadedImageChange,
+  maskProvider,
+  requiresSourceImage,
 }) => {
-  const { t, deductCredits, addHistoryItem, addCredits } = useApp();
+  const { t, setActiveRoute, historyList, toggleFavorite } = useApp();
+  const {
+    isGenerating,
+    slots,
+    progressiveUrls,
+    timerNotice,
+    refundSummary,
+    errorBanner,
+    setErrorBanner,
+    startGeneration,
+    cancelGeneration,
+  } = useImageGeneration();
 
   const [selectedMode, setSelectedModeState] = useState<string | null>(initialMode);
   const [isModeDropdownOpen, setIsModeDropdownOpen] = useState(false);
@@ -250,11 +292,8 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
   const [imageCount, setImageCount] = useState<number>(2);
   const [prompt, setPrompt] = useState<string>(defaultPrompt);
 
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [batchDone, setBatchDone] = useState(0);
-  const [generatedImages, setGeneratedImages] = useState<string[]>([]);
+  const [isPreparing, setIsPreparing] = useState(false);
   const [selectedResultIndex, setSelectedResultIndex] = useState(0);
-  const [isFavorite, setIsFavorite] = useState(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   const [isZoomOpen, setIsZoomOpen] = useState(false);
@@ -263,11 +302,34 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
   const [isGuideModalOpen, setIsGuideModalOpen] = useState(false);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
 
-  const timersRef = useRef<number[]>([]);
+  const generatedImages = progressiveUrls;
+  const batchDone = slots.filter((s) => s.status === 'completed').length;
+  const isBusy = isGenerating || isPreparing;
+  const wasGeneratingRef = useRef(false);
+
+  // Fire `onGenerationSuccess` once a batch finishes with at least one image
+  useEffect(() => {
+    if (wasGeneratingRef.current && !isGenerating && progressiveUrls.length > 0) {
+      onGenerationSuccess?.();
+    }
+    wasGeneratingRef.current = isGenerating;
+  }, [isGenerating, progressiveUrls.length, onGenerationSuccess]);
+
+  // Clamp selection when progressive results arrive
+  useEffect(() => {
+    if (progressiveUrls.length > 0 && selectedResultIndex >= progressiveUrls.length) {
+      setSelectedResultIndex(0);
+    }
+  }, [progressiveUrls.length, selectedResultIndex]);
 
   useEffect(() => {
     setSelectedModeState(initialMode);
   }, [initialMode]);
+
+  // Reset the prompt when the host tool switches (e.g. moving between extended tools)
+  useEffect(() => {
+    setPrompt(defaultPrompt);
+  }, [defaultPrompt]);
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
@@ -278,7 +340,6 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
     document.addEventListener('mousedown', handleOutside);
     return () => {
       document.removeEventListener('mousedown', handleOutside);
-      timersRef.current.forEach((id) => window.clearTimeout(id));
     };
   }, []);
 
@@ -347,62 +408,102 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
     }
   };
 
-  const handleGenerate = () => {
+  const handleGenerate = async () => {
     setStatusNotice(null);
-    const success = deductCredits(totalCost);
-    if (!success) {
-      setStatusNotice('Số dư Credits không đủ hoặc chưa đăng nhập. Vui lòng kiểm tra lại.');
+    setErrorBanner(null);
+
+    const mustHaveSource = requiresSourceImage ?? toolRequiresSource(toolId);
+    if (mustHaveSource && !uploadedImage) {
+      setStatusNotice('Vui lòng tải ảnh đầu vào ở Bước 1 (hoặc bấm ? để chọn ảnh mẫu) trước khi render.');
+      return;
+    }
+    if (!prompt.trim()) {
+      setStatusNotice('Vui lòng nhập mô tả Prompt ở Bước 2.');
       return;
     }
 
-    timersRef.current.forEach((id) => window.clearTimeout(id));
-    timersRef.current = [];
+    setIsPreparing(true);
+    try {
+      const maskComposite = uploadedImage && maskProvider ? await maskProvider(uploadedImage) : null;
+      const pipeline = mapStudioModel(aiModel, resolution);
+      const optionList = optionGroups.map((g) => {
+        const value = optionValues[g.key] || g.defaultValue;
+        const label = g.options.find((o) => o.value === value)?.label || value;
+        return { label: g.label, value: label };
+      });
 
-    const fallbackPool = Object.values(resultPoolsByMode)[0] || [];
-    const pool = resultPoolsByMode[selectedMode || modes[0]?.id || ''] || fallbackPool;
+      const finalPrompt = buildToolPrompt({
+        toolId,
+        mode: selectedMode,
+        userPrompt: prompt,
+        options: optionList,
+        aspectRatio,
+        hasSourceImage: Boolean(uploadedImage),
+        hasMask: Boolean(maskComposite),
+      });
 
-    setIsGenerating(true);
-    setBatchDone(0);
-    setGeneratedImages([]);
-    setSelectedResultIndex(0);
-    setIsFavorite(false);
+      const allowRefs = !(pipeline.modelType === 'image' && pipeline.resolution === 'Standard');
+      const referenceImages = [
+        ...(maskComposite ? [maskComposite] : []),
+        ...(allowRefs ? refImages : []),
+      ];
 
-    for (let i = 0; i < imageCount; i++) {
-      const tId = window.setTimeout(() => {
-        const nextImg = pool[i % pool.length];
-        setGeneratedImages((prev) => [...prev, nextImg]);
-        setBatchDone(i + 1);
-
-        if (i === imageCount - 1) {
-          setIsGenerating(false);
-          onGenerationSuccess?.();
-          addHistoryItem({
-            id: `${toolId}-${Date.now()}`,
-            tool: toolId,
-            toolName,
-            prompt,
-            resultImage: pool[0],
-            originalImage: uploadedImage || undefined,
-            createdAt: new Date().toLocaleString(),
-            isFavorite: false,
-            aspectRatio,
-            style: optionValues[optionGroups[0]?.key || 'style'],
-            cost: totalCost,
-          });
-        }
-      }, 900 * (i + 1));
-
-      timersRef.current.push(tId);
+      setSelectedResultIndex(0);
+      setIsPreparing(false);
+      await startGeneration({
+        toolId,
+        toolName: activeModeMeta?.title && activeModeMeta.title !== toolName
+          ? `${toolName} · ${activeModeMeta.title}`
+          : toolName,
+        prompt: finalPrompt,
+        modelType: pipeline.modelType,
+        resolution: pipeline.resolution,
+        gptMode: pipeline.gptMode,
+        aspectRatio,
+        numberOfImages: imageCount,
+        imageModel: 'GEM_PIX_2',
+        sourceImage: uploadedImage,
+        referenceImages,
+        styleLabel: optionList[0]?.value,
+      });
+    } catch (err: any) {
+      setStatusNotice(err?.message || 'Không thể khởi tạo tác vụ render.');
+    } finally {
+      setIsPreparing(false);
     }
   };
 
-  const handleQuickDemoCredits = () => {
-    addCredits(totalCost);
-    setStatusNotice(null);
+  const handleDownloadCurrent = () => {
+    if (!isSafeDisplayUrl(currentResultImage)) return;
+    const href = /^https?:\/\//i.test(currentResultImage)
+      ? getProxyDownloadUrl(currentResultImage)
+      : currentResultImage;
+    const link = document.createElement('a');
+    link.href = href;
+    link.download = `${downloadPrefix}_${selectedResultIndex + 1}_${Date.now()}.webp`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   const activeModeMeta = modes.find((m) => m.id === selectedMode) || modes[0];
   const currentResultImage = generatedImages[selectedResultIndex] || '';
+
+  // Favorite is synced with the persisted history item of the currently displayed result
+  const currentSlot = slots.find((s) => s.imageUrl === currentResultImage) || null;
+  const currentHistoryId = currentSlot?.jobId ? `${toolId}-${currentSlot.jobId}` : null;
+  const currentHistoryItem = currentHistoryId
+    ? historyList.find((h) => h.id === currentHistoryId) || null
+    : null;
+  const isFavorite = Boolean(currentHistoryItem?.isFavorite);
+  const handleToggleFavorite = () => {
+    if (currentHistoryItem) {
+      toggleFavorite(currentHistoryItem.id);
+    } else {
+      setStatusNotice('Ảnh đang được lưu vào Lịch sử, vui lòng thử lại sau vài giây.');
+    }
+  };
+  const failedSlots = slots.filter((s) => s.status === 'failed' && s.error);
 
   // 1. Mode Selection Dashboard (When no mode picked yet)
   if (!selectedMode) {
@@ -881,33 +982,78 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
             </div>
           </div>
 
-          {statusNotice && (
+          {(statusNotice || errorBanner) && (
             <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300 flex items-center justify-between gap-2">
-              <span>{statusNotice}</span>
-              <button
-                type="button"
-                onClick={handleQuickDemoCredits}
-                className="px-2.5 py-1 rounded-lg bg-[#242D3E] text-[#F8F6F1] dark:bg-[#C2AC84] dark:text-[#141821] font-bold whitespace-nowrap cursor-pointer"
-              >
-                + Nạp nhanh
-              </button>
+              <span>{statusNotice || errorBanner}</span>
+              {errorBanner && /xu|credit/i.test(errorBanner) ? (
+                <button
+                  type="button"
+                  onClick={() => setActiveRoute('/pricing')}
+                  className="px-2.5 py-1 rounded-lg bg-[#242D3E] text-[#F8F6F1] dark:bg-[#C2AC84] dark:text-[#141821] font-bold whitespace-nowrap cursor-pointer"
+                >
+                  Nạp Credits
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusNotice(null);
+                    setErrorBanner(null);
+                  }}
+                  className="p-1 rounded-lg hover:bg-rose-500/15 cursor-pointer"
+                  aria-label="Đóng thông báo"
+                >
+                  <span className="material-symbols-outlined text-[16px]">close</span>
+                </button>
+              )}
+            </div>
+          )}
+
+          {timerNotice && (
+            <div
+              className={`p-3 rounded-xl border text-xs ${
+                timerNotice.level === 'error'
+                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-300'
+                  : timerNotice.level === 'warning'
+                    ? 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300'
+                    : 'bg-sky-500/10 border-sky-500/30 text-sky-700 dark:text-sky-300'
+              }`}
+            >
+              {timerNotice.message}
+            </div>
+          )}
+
+          {refundSummary && (
+            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-700 dark:text-emerald-300">
+              {refundSummary}
+            </div>
+          )}
+
+          {!isGenerating && failedSlots.length > 0 && (
+            <div className="p-3 rounded-xl bg-rose-500/5 border border-rose-500/20 text-[11px] text-rose-600 dark:text-rose-300 space-y-1">
+              {failedSlots.map((s) => (
+                <p key={s.index}>
+                  Ảnh #{s.index + 1}: {s.error}
+                  {s.refundedAmount > 0 ? ` (đã hoàn ${s.refundedAmount} xu)` : ''}
+                </p>
+              ))}
             </div>
           )}
         </div>
 
         {/* Sticky Footer CTA */}
-        <div className="p-4 border-t border-[#E5E9F0] dark:border-[#293244] bg-[#FFFFFF] dark:bg-[#181D29] shrink-0">
+        <div className="p-4 border-t border-[#E5E9F0] dark:border-[#293244] bg-[#FFFFFF] dark:bg-[#181D29] shrink-0 flex gap-2">
           <button
             type="button"
             onClick={handleGenerate}
-            disabled={isGenerating}
-            className={`w-full py-3.5 px-5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer ${
-              isGenerating
+            disabled={isBusy}
+            className={`flex-1 py-3.5 px-5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+              isBusy
                 ? 'bg-[#ECEEF2] dark:bg-[#222938] text-[#7C8699] dark:text-[#6E7A91] cursor-not-allowed'
                 : 'bg-[#242D3E] hover:bg-[#1B2230] text-[#F8F6F1] dark:bg-[#C2AC84] dark:hover:bg-[#CEBA95] dark:text-[#141821] shadow-sm'
             }`}
           >
-            {isGenerating ? (
+            {isBusy ? (
               <>
                 <span className="material-symbols-outlined text-[18px] animate-spin">
                   progress_activity
@@ -925,6 +1071,16 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
               </>
             )}
           </button>
+          {isGenerating && (
+            <button
+              type="button"
+              onClick={cancelGeneration}
+              className="px-4 rounded-xl border border-[#D8DEE8] dark:border-[#293244] text-xs font-semibold text-[#556074] dark:text-[#94A0B4] hover:text-rose-500 hover:border-rose-400 transition-colors cursor-pointer"
+              title="Hủy theo dõi tác vụ"
+            >
+              Hủy
+            </button>
+          )}
         </div>
       </aside>
 
@@ -948,14 +1104,14 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
 
                 {generatedImages.length > 0 && (
                   <div className="flex items-center gap-2">
-                    <a
-                      href={currentResultImage}
-                      download={`${downloadPrefix}_${selectedResultIndex + 1}.png`}
-                      className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F4F5F7] dark:bg-[#1D2332] hover:bg-[#E6E9F0] dark:hover:bg-[#273044] border border-[#D8DEE8] dark:border-[#293244] text-xs font-semibold text-[#1A2230] dark:text-[#E6E8EE] shadow-2xs transition-colors"
+                    <button
+                      type="button"
+                      onClick={handleDownloadCurrent}
+                      className="cursor-pointer flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F4F5F7] dark:bg-[#1D2332] hover:bg-[#E6E9F0] dark:hover:bg-[#273044] border border-[#D8DEE8] dark:border-[#293244] text-xs font-semibold text-[#1A2230] dark:text-[#E6E8EE] shadow-2xs transition-colors"
                     >
                       <span className="material-symbols-outlined text-[16px]">download</span>
                       <span className="hidden sm:inline">{t('btnDownload')}</span>
-                    </a>
+                    </button>
 
                     <button
                       type="button"
@@ -969,7 +1125,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
 
                     <button
                       type="button"
-                      onClick={() => setIsFavorite((prev) => !prev)}
+                      onClick={handleToggleFavorite}
                       className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold shadow-2xs transition-colors cursor-pointer ${
                         isFavorite
                           ? 'bg-[#242D3E] border-[#242D3E] text-[#F8F6F1] dark:bg-[#273044] dark:border-[#C2AC84]/50 dark:text-[#DFCCA6]'
@@ -1043,14 +1199,14 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <a
-                    href={currentResultImage}
-                    download={`${downloadPrefix}_${selectedResultIndex + 1}.png`}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F4F5F7] dark:bg-[#1D2332] hover:bg-[#E6E9F0] dark:hover:bg-[#273044] border border-[#D8DEE8] dark:border-[#293244] text-xs font-semibold text-[#1A2230] dark:text-[#E6E8EE] shadow-2xs transition-colors"
+                  <button
+                      type="button"
+                      onClick={handleDownloadCurrent}
+                      className="cursor-pointer flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#F4F5F7] dark:bg-[#1D2332] hover:bg-[#E6E9F0] dark:hover:bg-[#273044] border border-[#D8DEE8] dark:border-[#293244] text-xs font-semibold text-[#1A2230] dark:text-[#E6E8EE] shadow-2xs transition-colors"
                   >
                     <span className="material-symbols-outlined text-[16px]">download</span>
                     <span className="hidden sm:inline">{t('btnDownload')}</span>
-                  </a>
+                  </button>
 
                   <button
                     type="button"
@@ -1064,7 +1220,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
 
                   <button
                     type="button"
-                    onClick={() => setIsFavorite((prev) => !prev)}
+                    onClick={handleToggleFavorite}
                     className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold shadow-2xs transition-colors cursor-pointer ${
                       isFavorite
                         ? 'bg-[#242D3E] border-[#242D3E] text-[#F8F6F1] dark:bg-[#273044] dark:border-[#C2AC84]/50 dark:text-[#DFCCA6]'
