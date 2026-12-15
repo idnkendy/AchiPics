@@ -14,10 +14,12 @@ import { BeforeAfterSlider } from '../common/BeforeAfterSlider';
 import { ImageZoomModal } from '../common/ImageZoomModal';
 import { OptionSelector, StudioModeCard, StudioOptionGroup } from './StudioWorkspace';
 
-import modeArchImg from '../../assets/images/mode_architecture_1794987577559.jpg';
-import modeInteriorImg from '../../assets/images/mode_interior_1794987578425.jpg';
-import modeLandscapeImg from '../../assets/images/mode_landscape_1794987579660.jpg';
-import modeUrbanImg from '../../assets/images/mode_urban_1794987578552.jpg';
+import { DEMO_IMAGES } from '../../data/demoImages';
+
+const modeArchImg = DEMO_IMAGES.modeArchitecture;
+const modeInteriorImg = DEMO_IMAGES.modeInterior;
+const modeLandscapeImg = DEMO_IMAGES.modeLandscape;
+const modeUrbanImg = DEMO_IMAGES.modeUrban;
 
 const ASPECT_RATIOS = ['1:1', '4:3', '3:4', '16:9', '9:16'] as const;
 
@@ -65,14 +67,16 @@ const AUTO_PROMPTS_BY_MODE: Record<string, string[]> = {
 };
 
 const SAMPLES = [
-  { title: 'Phác thảo biệt thự hiện đại', image: ARCH_ASSETS.renovationBefore },
+  { title: 'Phác thảo tay biệt thự hồ bơi', image: ARCH_ASSETS.sketchInput },
+  { title: 'Bản vẽ mặt đứng kỹ thuật', image: DEMO_IMAGES.elevationDrawing },
+  { title: 'Hiện trạng mặt tiền nhà phố', image: ARCH_ASSETS.renovationBefore },
   { title: 'Phối cảnh biệt thự hồ bơi', image: modeArchImg },
   { title: 'Nội thất phòng khách Japandi', image: modeInteriorImg },
   { title: 'Cảnh quan sân vườn resort', image: modeLandscapeImg },
 ];
 
 export const ImageGenerator: React.FC = () => {
-  const { t, setActiveRoute } = useApp();
+  const { t, setActiveRoute, pendingPrompt, setPendingPrompt } = useApp();
   const {
     isGenerating,
     slots,
@@ -228,6 +232,15 @@ export const ImageGenerator: React.FC = () => {
     document.addEventListener('mousedown', handleOutside);
     return () => document.removeEventListener('mousedown', handleOutside);
   }, []);
+
+  // Prompt handed over from the Prompt Suggester tool
+  useEffect(() => {
+    if (pendingPrompt) {
+      setPrompt(pendingPrompt);
+      setSelectedMode((prev) => prev || 'architecture');
+      setPendingPrompt(null);
+    }
+  }, [pendingPrompt, setPendingPrompt]);
 
   // Clamp selectedResultIndex when new progressive images arrive
   useEffect(() => {
