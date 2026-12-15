@@ -1,11 +1,21 @@
-import React, { useState, useRef } from 'react';
-import { ARCH_ASSETS } from '../../data/mockAssets';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { StudioWorkspace, StudioViewportContext } from './StudioWorkspace';
+import { loadHtmlImage } from '../../services/ai';
 
-import modeInteriorImg from '../../assets/images/mode_interior_1794987578425.jpg';
-import modeArchImg from '../../assets/images/mode_architecture_1794987577559.jpg';
-import renoFacadeImg from '../../assets/images/renovation_facade_1794989362282.jpg';
-import modeLandscapeImg from '../../assets/images/mode_landscape_1794987579660.jpg';
+import { DEMO_IMAGES } from '../../data/demoImages';
+
+const modeInteriorImg = DEMO_IMAGES.modeInterior;
+const modeArchImg = DEMO_IMAGES.modeArchitecture;
+const renoFacadeImg = DEMO_IMAGES.renovationFacade;
+const modeLandscapeImg = DEMO_IMAGES.modeLandscape;
+
+/** Rectangle actually occupied by an `object-contain` image inside its box. */
+function containRect(natW: number, natH: number, boxW: number, boxH: number) {
+  const scale = Math.min(boxW / natW, boxH / natH);
+  const w = natW * scale;
+  const h = natH * scale;
+  return { x: (boxW - w) / 2, y: (boxH - h) / 2, w, h };
+}
 
 export const ImageEditor: React.FC = () => {
   const [activeBrushTool, setActiveBrushTool] = useState<'brush' | 'eraser'>('brush');
@@ -13,7 +23,67 @@ export const ImageEditor: React.FC = () => {
   const [viewportMode, setViewportMode] = useState<'mask' | 'compare'>('mask');
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const hasStrokesRef = useRef(false);
+  const resizeObserverRef = useRef<ResizeObserver | null>(null);
   const [isDrawing, setIsDrawing] = useState(false);
+
+  // Keep the drawing canvas at the exact pixel size of its box so brush strokes are not distorted
+  const attachCanvas = useCallback((node: HTMLCanvasElement | null) => {
+    if (node === canvasRef.current) return;
+    resizeObserverRef.current?.disconnect();
+    canvasRef.current = node;
+    hasStrokesRef.current = false;
+    if (!node) return;
+    const fit = () => {
+      const rect = node.getBoundingClientRect();
+      const w = Math.max(1, Math.round(rect.width));
+      const h = Math.max(1, Math.round(rect.height));
+      if (node.width !== w || node.height !== h) {
+        node.width = w;
+        node.height = h;
+        hasStrokesRef.current = false;
+      }
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(node);
+    resizeObserverRef.current = ro;
+  }, []);
+
+  useEffect(() => () => resizeObserverRef.current?.disconnect(), []);
+
+  /** Builds "original + RED mask overlay" at the source's native resolution for the AI. */
+  const buildMaskComposite = async (sourceImage: string): Promise<string | null> => {
+    const canvas = canvasRef.current;
+    if (!canvas || !hasStrokesRef.current) return null;
+
+    const img = await loadHtmlImage(sourceImage);
+    const natW = img.naturalWidth || img.width;
+    const natH = img.naturalHeight || img.height;
+    if (!natW || !natH) return null;
+
+    const rect = containRect(natW, natH, canvas.width, canvas.height);
+
+    // Tint the user's strokes pure red
+    const tint = document.createElement('canvas');
+    tint.width = canvas.width;
+    tint.height = canvas.height;
+    const tctx = tint.getContext('2d');
+    if (!tctx) return null;
+    tctx.drawImage(canvas, 0, 0);
+    tctx.globalCompositeOperation = 'source-in';
+    tctx.fillStyle = 'rgba(255, 0, 0, 0.6)';
+    tctx.fillRect(0, 0, tint.width, tint.height);
+
+    const out = document.createElement('canvas');
+    out.width = natW;
+    out.height = natH;
+    const octx = out.getContext('2d');
+    if (!octx) return null;
+    octx.drawImage(img, 0, 0, natW, natH);
+    octx.drawImage(tint, rect.x, rect.y, rect.w, rect.h, 0, 0, natW, natH);
+    return out.toDataURL('image/jpeg', 0.92);
+  };
 
   const startDrawing = (
     e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>
@@ -60,10 +130,12 @@ export const ImageEditor: React.FC = () => {
     ctx.stroke();
     ctx.beginPath();
     ctx.moveTo(x, y);
+    if (activeBrushTool === 'brush') hasStrokesRef.current = true;
   };
 
   const handleClearMask = () => {
     const canvas = canvasRef.current;
+    hasStrokesRef.current = false;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     ctx?.clearRect(0, 0, canvas.width, canvas.height);
@@ -150,9 +222,7 @@ export const ImageEditor: React.FC = () => {
           className="w-full h-full object-contain pointer-events-none select-none"
         />
         <canvas
-          ref={canvasRef}
-          width={1200}
-          height={675}
+          ref={attachCanvas}
           onMouseDown={startDrawing}
           onMouseUp={stopDrawing}
           onMouseLeave={stopDrawing}
@@ -305,12 +375,6 @@ export const ImageEditor: React.FC = () => {
         },
       ]}
       extraStepThreeTop={maskControls}
-      resultPoolsByMode={{
-        inpaint: [modeInteriorImg, ARCH_ASSETS.heroInterior, modeArchImg, renoFacadeImg],
-        remove: [modeArchImg, modeLandscapeImg, renoFacadeImg, modeInteriorImg],
-        add: [modeLandscapeImg, modeInteriorImg, modeArchImg, renoFacadeImg],
-        material: [renoFacadeImg, modeInteriorImg, modeArchImg, ARCH_ASSETS.renovationAfter],
-      }}
       comparatorBeforeLabel="SAU INPAINT"
       comparatorAfterLabel="ẢNH GỐC"
       emptyHintText="Tải ảnh lên ở Bước 1 (hoặc bấm ? chọn ảnh mẫu) để vẽ vùng Mask trực tiếp trên khung này, sau đó bấm BẮT ĐẦU RENDER."
@@ -333,6 +397,7 @@ export const ImageEditor: React.FC = () => {
       zoomTitle="Bản Xem Kết Quả Inpaint"
       renderCustomMainFrame={renderMaskOrCustomViewport}
       renderExtraTopBarLeft={renderTopBarToggle}
+      maskProvider={buildMaskComposite}
       onUploadedImageChange={(img) => {
         if (img) {
           setViewportMode('mask');
