@@ -9,12 +9,12 @@ import {
   NotificationItem,
 } from '../types';
 import { translations } from '../i18n/translations';
-import { ARCH_ASSETS } from '../data/mockAssets';
 import {
   getCurrentSession,
   onSupabaseAuthStateChange,
   apiDeductCredits,
   apiAddCredits,
+  apiFetchHistory,
   apiSaveHistoryItem,
   apiToggleFavoriteHistory,
   apiDeleteHistoryItem,
@@ -44,6 +44,8 @@ interface AppContextType {
   deductCredits: (amount: number) => boolean;
   addCredits: (amount: number) => void;
   historyList: HistoryItem[];
+  isHistoryLoading: boolean;
+  refreshHistory: () => Promise<void>;
   addHistoryItem: (item: HistoryItem) => void;
   toggleFavorite: (id: string) => void;
   deleteHistoryItem: (id: string) => void;
@@ -53,57 +55,22 @@ interface AppContextType {
   setSelectedPaymentPlan: (plan: string | null) => void;
   isMobileMenuOpen: boolean;
   setIsMobileMenuOpen: (open: boolean) => void;
+  /** Prompt handed from the Prompt Suggester to the Render tool. */
+  pendingPrompt: string | null;
+  setPendingPrompt: (prompt: string | null) => void;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
-const INITIAL_HISTORY: HistoryItem[] = [
-  {
-    id: 'hist-1',
-    tool: 'Render',
-    prompt: 'Villa hiện đại bên hồ nước, kết cấu cantilever bê tông xám & đèn hắt ấm áp, hoàng hôn',
-    resultImage: ARCH_ASSETS.heroVilla,
-    createdAt: '2026-10-04 07:45',
-    isFavorite: true,
-    aspectRatio: '16:9',
-    style: 'Modern Minimalist',
-    cost: 30,
-  },
-  {
-    id: 'hist-2',
-    tool: 'Render',
-    prompt: 'Phòng khách Japandi mộc mạc, vách nan gỗ sồi, sofa nỉ cong boucle trắng, ánh sáng ban mai',
-    resultImage: ARCH_ASSETS.heroInterior,
-    createdAt: '2026-10-03 16:20',
-    isFavorite: true,
-    aspectRatio: '16:9',
-    style: 'Japandi',
-    cost: 30,
-  },
-  {
-    id: 'hist-3',
-    tool: 'FloorPlan',
-    prompt: 'Mặt bằng căn hộ 148m² 3 phòng ngủ master, phối cảnh isometric 3D có nội thất gỗ óc chó',
-    resultImage: ARCH_ASSETS.floorPlan3D,
-    createdAt: '2026-10-02 11:15',
-    isFavorite: false,
-    aspectRatio: '4:3',
-    style: 'Contemporary 3D',
-    cost: 40,
-  },
-  {
-    id: 'hist-4',
-    tool: 'Renovation',
-    prompt: 'Cải tạo mặt tiền nhà phố 4 tầng xuống cấp thành phong cách hiện đại với lam chắn nắng và kính tràn',
-    resultImage: ARCH_ASSETS.renovationAfter,
-    originalImage: ARCH_ASSETS.renovationBefore,
-    createdAt: '2026-10-01 14:30',
-    isFavorite: true,
-    aspectRatio: '4:3',
-    style: 'Modern Renovation',
-    cost: 50,
-  },
-];
+const NOTIF_READ_KEY = 'achipics_read_notifications';
+
+const readNotificationIds = (): Set<string> => {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(NOTIF_READ_KEY) || '[]'));
+  } catch {
+    return new Set();
+  }
+};
 
 const INITIAL_NOTIFICATIONS: NotificationItem[] = [
   {
@@ -179,8 +146,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [selectedPaymentPlan, setSelectedPaymentPlan] = useState<string | null>('pro');
   const [user, setUser] = useState<UserProfileData>(GUEST_USER);
-  const [historyList, setHistoryList] = useState<HistoryItem[]>(INITIAL_HISTORY);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
+  const [historyList, setHistoryList] = useState<HistoryItem[]>([]);
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
+  const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
+  const [notifications, setNotifications] = useState<NotificationItem[]>(() => {
+    const readIds = readNotificationIds();
+    return INITIAL_NOTIFICATIONS.map((n) => (readIds.has(n.id) ? { ...n, isRead: true } : n));
+  });
 
   const userLoggedInRef = useRef(user.isLoggedIn);
   const redirectRef = useRef(redirectAfterLogin);
@@ -197,6 +169,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     activeRouteRef.current = activeRoute;
   }, [activeRoute]);
+
+  // Load the signed-in user's render history from the backend (Supabase `render_history`)
+  const refreshHistory = async () => {
+    if (!userLoggedInRef.current) return;
+    setIsHistoryLoading(true);
+    try {
+      const items = await apiFetchHistory();
+      setHistoryList((prev) => {
+        // Keep freshly generated items that the backend has not returned yet
+        const fetchedIds = new Set(items.map((i) => i.id));
+        const localOnly = prev.filter((p) => !fetchedIds.has(p.id));
+        return [...localOnly, ...items].sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        );
+      });
+    } catch {
+      // Keep whatever is in memory when the API is unreachable
+    } finally {
+      setIsHistoryLoading(false);
+    }
+  };
+
+  // Sync credits / plan / profile from the backend after any sign-in
+  const syncProfileFromBackend = async () => {
+    try {
+      const meRes = await apiRequest<{ ok: boolean; profile?: any }>('/api/auth/me');
+      const p = meRes?.profile;
+      if (p) {
+        setUser((prev) => ({
+          ...prev,
+          credits: p.credits ?? prev.credits,
+          plan: (p.plan as UserProfileData['plan']) || prev.plan,
+          expiryDate: p.expiry_date || prev.expiryDate,
+          phone: p.phone || prev.phone,
+          name: p.name || prev.name,
+        }));
+      }
+    } catch {
+      // Keep session defaults
+    }
+  };
 
   const navigateRaw = (target: string, replace = false) => {
     setActiveRouteState(target);
@@ -283,9 +296,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             isLoggedIn: true,
             provider: session.user.app_metadata?.provider || 'supabase',
           });
+          refreshHistory();
         } else {
           userLoggedInRef.current = false;
           setUser(GUEST_USER);
+          setHistoryList([]);
           if (PROTECTED_ROUTES.has(activeRouteRef.current)) {
             setRedirectAfterLogin(activeRouteRef.current);
             navigateRaw('/auth', true);
@@ -299,6 +314,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const unsubscribe = onSupabaseAuthStateChange((session, authUser) => {
       if (!isMounted) return;
       if (session && authUser) {
+        const isFreshSignIn = !userLoggedInRef.current;
         userLoggedInRef.current = true;
         setUser((prev) => ({
           id: authUser.id,
@@ -317,6 +333,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           provider: authUser.app_metadata?.provider || 'supabase',
         }));
 
+        if (isFreshSignIn) {
+          // Fresh sign-in from AuthPage: pull real credits/plan and history from DB
+          syncProfileFromBackend();
+          refreshHistory();
+        }
+
         if (activeRouteRef.current === '/auth') {
           const dest = redirectRef.current || '/image';
           setRedirectAfterLogin(null);
@@ -325,6 +347,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } else {
         userLoggedInRef.current = false;
         setUser(GUEST_USER);
+        setHistoryList([]);
         if (PROTECTED_ROUTES.has(activeRouteRef.current)) {
           setRedirectAfterLogin(activeRouteRef.current);
           navigateRaw('/auth', true);
@@ -389,20 +412,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const addHistoryItem = (item: HistoryItem) => {
-    setHistoryList((prev) => [item, ...prev]);
+    setHistoryList((prev) => [item, ...prev.filter((p) => p.id !== item.id)]);
     apiSaveHistoryItem({ ...item, userId: user.id }).catch(() => {});
   };
 
   const toggleFavorite = (id: string) => {
-    let nextState = true;
+    const target = historyList.find((item) => item.id === id);
+    if (!target) return;
+    const nextState = !target.isFavorite;
     setHistoryList((prev) =>
-      prev.map((item) => {
-        if (item.id === id) {
-          nextState = !item.isFavorite;
-          return { ...item, isFavorite: nextState };
-        }
-        return item;
-      })
+      prev.map((item) => (item.id === id ? { ...item, isFavorite: nextState } : item))
     );
     apiToggleFavoriteHistory(id, nextState).catch(() => {});
   };
@@ -414,6 +433,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const markNotificationsRead = () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    try {
+      localStorage.setItem(NOTIF_READ_KEY, JSON.stringify(INITIAL_NOTIFICATIONS.map((n) => n.id)));
+    } catch {
+      // ignore
+    }
   };
 
   return (
@@ -439,6 +463,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deductCredits,
         addCredits,
         historyList,
+        isHistoryLoading,
+        refreshHistory,
         addHistoryItem,
         toggleFavorite,
         deleteHistoryItem,
@@ -448,6 +474,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setSelectedPaymentPlan,
         isMobileMenuOpen,
         setIsMobileMenuOpen,
+        pendingPrompt,
+        setPendingPrompt,
       }}
     >
       {children}
