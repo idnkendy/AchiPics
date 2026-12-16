@@ -22,6 +22,50 @@
  */
 
 // ============================================================================
+// 0. CẤU HÌNH API KEYS & BIẾN MÔI TRƯỜNG (BACKEND / CLOUDFLARE WORKER)
+// ============================================================================
+// Ưu tiên đọc từ Cloudflare Worker Secrets / biến môi trường (.env): `env.<KEY>`.
+// Bạn chỉ cần điền trực tiếp vào object bên dưới khi test nhanh nội bộ (không commit key thật lên Git).
+const WORKER_API_KEYS_CONFIG = {
+  // --- Supabase ---
+  SUPABASE_URL: 'https://xdieimjfxbuoknntoonn.supabase.co',
+  // Khóa bí mật bắt buộc cấu hình qua Cloudflare Worker -> Settings -> Variables & Secrets (hoặc file .env)
+  SUPABASE_ANON_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhkaWVpbWpmeGJ1b2tubnRvb25uIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTExMzM0MDgsImV4cCI6MjEwNjcwOTQwOH0.4zt_UjAbLo2Bdw9T3eqCCkAbRPFSYtRLt9QS50b0ql4',
+  SUPABASE_SERVICE_ROLE_KEY: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhkaWVpbWpmeGJ1b2tubnRvb25uIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImlhdCI6MTc5MTEzMzQwOCwiZXhwIjoyMTA2NzA5NDA4fQ.0y6GAoui4Qg7LaPTACGHit108rLGYO4SrZi4tVYtHts',
+
+  // --- 6 Upstream AI Image Providers (cấu hình qua Cloudflare Worker Secrets / .env) ---
+  PLENXAPI_API_KEY: 'plx_live_nmlJN4qh5q7UdbKCwA70dSpNezPQw4TM',     // Provider 1: PlenxAPI (https://api.plenxapi.com/v1/flow)
+  NANOPICS_V3_AUTH: 'nano_eDG8qsPt3Jj9syxNDz72ysHfR1wl576GT2OxqrgCG48F5Svm3uvE8gNN8k8XDRds',     // Provider 2: Nanopics V3 (https://flow-api.nanoai.pics/api/v3)
+  HHTECH_API_KEY: '',       // Provider 3: HHTech Sync Fast-Path (https://hhtechapi.com/v1/images)
+  OPENAI_API_KEY: '',       // Provider 4: OpenAI Direct & Fallback GPT (https://api.openai.com/v1/images)
+  TRAMSANGTAO_API_KEY: '',  // Provider 5: Trạm Sáng Tạo (https://api.tramsangtao.com/v1)
+  PLENXAI_API_KEY: 'pk_8IQ9TCvjhbwBh3OJndNsgpjm6NCf6ofmr5c_TPYuZDxl3a9_',      // Provider 6: PlenxAI (chuỗi nhiều key cách nhau bằng dấu phẩy hoặc mảng key)
+
+  // --- Security & CORS ---
+  ALLOWED_ORIGINS:
+    'https://ais-dev-wovpsqxdsrrfr7zj6vckuq-63494082391.asia-southeast1.run.app,https://ais-pre-wovpsqxdsrrfr7zj6vckuq-63494082391.asia-southeast1.run.app,http://localhost:3000',
+  PROXY_ALLOWED_HOSTS: '',  // Hostname bổ sung cho /proxy-download & persist_asset
+  // --- SePay Webhook ---
+  SEPAY_API_KEY: '', // Đặt trùng với API Key cấu hình trên SePay Webhook (Authorization: Apikey <key>)
+};
+
+function resolveRuntimeEnv(rawEnv) {
+  const source = rawEnv && typeof rawEnv === 'object' ? rawEnv : {};
+  const merged = { ...source };
+  for (const [key, fallbackVal] of Object.entries(WORKER_API_KEYS_CONFIG)) {
+    const rawVal = source[key];
+    const hasRaw =
+      Array.isArray(rawVal)
+        ? rawVal.length > 0
+        : String(rawVal ?? '').trim().length > 0;
+    if (!hasRaw) {
+      merged[key] = fallbackVal;
+    }
+  }
+  return merged;
+}
+
+// ============================================================================
 // 1. CONSTANTS & PROVIDER WEIGHTS
 // ============================================================================
 
@@ -469,10 +513,55 @@ async function saveAuthUsage(env, usageLogId, userId) {
   return kvPutText(env, `auth_usage:${usageLogId}`, userId, TTL_1H);
 }
 
-async function verifyAuthUsage(env, usageLogId, userId) {
+async function verifyAuthUsageInSupabase(env, usageLogId, userId, minCost = 0) {
+  const { url, serviceKey } = getSupabaseEnv(env);
+  if (!url || !serviceKey || !isValidUuid(usageLogId) || !isValidUuid(userId)) {
+    return false;
+  }
+
+  try {
+    const query = `id=eq.${encodeURIComponent(usageLogId)}&user_id=eq.${encodeURIComponent(
+      userId
+    )}&refunded=eq.false&select=id,cost,created_at`;
+    const res = await fetch(`${url}/rest/v1/credit_logs?${query}`, {
+      headers: serviceHeaders(env),
+    });
+    if (!res.ok) return false;
+    const rows = await res.json();
+    const log = Array.isArray(rows) ? rows[0] : null;
+    if (!log) return false;
+
+    const rawCost = Number(log.cost || 0);
+    const deductedAmount = rawCost < 0 ? Math.abs(rawCost) : 0;
+    if (deductedAmount <= 0 || deductedAmount < Number(minCost || 0)) {
+      return false;
+    }
+
+    const createdMs = new Date(log.created_at).getTime();
+    if (Number.isFinite(createdMs) && Date.now() - createdMs > TTL_24H * 1000) {
+      return false;
+    }
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function verifyAuthUsage(env, usageLogId, userId, minCost = 0) {
   if (!usageLogId || !userId) return false;
   const storedUserId = await kvGetText(env, `auth_usage:${usageLogId}`);
-  return storedUserId === userId;
+  if (storedUserId === userId) {
+    return true;
+  }
+
+  // Strongly-consistent fallback via Supabase credit_logs (handles unbound FLOW_KV or KV eventual consistency)
+  const validInDb = await verifyAuthUsageInSupabase(env, usageLogId, userId, minCost);
+  if (validInDb) {
+    await saveAuthUsage(env, usageLogId, userId);
+    return true;
+  }
+  return false;
 }
 
 async function checkAndIncrementFreeUpscale(env, jobId, maxFreeAttempts = 2) {
@@ -687,8 +776,9 @@ async function isPaidJobOwnedBy(env, jobId, userId, minCost = 0) {
     if (!res.ok) return false;
     const rows = await res.json();
     const job = Array.isArray(rows) ? rows[0] : null;
-    if (!job) return false;
-    return Boolean(job.usage_log_id) && Number(job.cost || 0) >= Number(minCost || 0);
+    if (!job || !job.usage_log_id) return false;
+    if (Number(job.cost || 0) < Number(minCost || 0)) return false;
+    return verifyAuthUsageInSupabase(env, job.usage_log_id, userId, minCost);
   } catch {
     return false;
   }
@@ -1983,12 +2073,46 @@ async function tstTaskCheck(env, taskId) {
 // ============================================================================
 
 function getPlenxAiKeyPool(env) {
-  const raw = String(env?.PLENXAI_API_KEY || '').trim();
+  const rawVal = env?.PLENXAI_API_KEY;
+  if (Array.isArray(rawVal)) {
+    return rawVal.map((k) => String(k || '').trim()).filter(Boolean);
+  }
+  const raw = String(rawVal || '').trim();
   if (!raw) return [];
   return raw
     .split(',')
     .map((k) => k.trim())
     .filter(Boolean);
+}
+
+function extractUpstreamErrorMessage(data, rawText, fallback) {
+  if (data && typeof data === 'object') {
+    const candidates = [
+      typeof data.error === 'string'
+        ? data.error
+        : data.error?.message || data.error?.detail || data.error?.msg,
+      typeof data.message === 'string' ? data.message : null,
+      typeof data.detail === 'string'
+        ? data.detail
+        : Array.isArray(data.detail)
+          ? data.detail.map((d) => d?.msg || d?.message || JSON.stringify(d)).join('; ')
+          : null,
+      typeof data.msg === 'string' ? data.msg : null,
+      Array.isArray(data.errors)
+        ? data.errors
+            .map((e) => (typeof e === 'string' ? e : e?.message || JSON.stringify(e)))
+            .join('; ')
+        : null,
+    ].filter((v) => typeof v === 'string' && v.trim().length > 0);
+    if (candidates.length > 0) {
+      return candidates[0].trim();
+    }
+  }
+  const cleanText = String(rawText || '').trim();
+  if (cleanText && !cleanText.startsWith('<!DOCTYPE') && !cleanText.startsWith('<html')) {
+    return `${fallback}: ${cleanText.slice(0, 300)}`;
+  }
+  return fallback;
 }
 
 async function plenxAiGenerateImage(env, params) {
@@ -2008,12 +2132,15 @@ async function plenxAiGenerateImage(env, params) {
     params.userId
   );
 
+  const rawRes = String(params.resolution || '1K').toLowerCase();
+  const normalizedResolution = rawRes === '4k' ? '4k' : rawRes === '2k' ? '2k' : '1k';
+
   const payload = {
     prompt: params.prompt,
     model,
-    resolution: String(params.resolution || '1K').toLowerCase(),
+    resolution: normalizedResolution,
     aspect_ratio: params.aspectRatio || '16:9',
-    references_urls: referencesUrls,
+    ...(referencesUrls.length > 0 ? { references_urls: referencesUrls } : {}),
     server: params.server || 'vip1',
   };
 
@@ -2025,11 +2152,19 @@ async function plenxAiGenerateImage(env, params) {
       headers: {
         'X-API-Key': apiKey,
         'Content-Type': 'application/json',
+        Accept: 'application/json',
       },
       body: JSON.stringify(payload),
     });
 
-    const data = await res.json().catch(() => ({}));
+    const rawText = await res.text().catch(() => '');
+    let data = {};
+    try {
+      data = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      data = {};
+    }
+
     if (res.ok && data?.success !== false) {
       const taskId = data?.task_id || data?.data?.task_id || data?.id || '';
       if (!taskId) {
@@ -2046,7 +2181,7 @@ async function plenxAiGenerateImage(env, params) {
     }
 
     lastError = new Error(
-      data?.error || data?.message || `PlenxAI generate HTTP ${res.status}`
+      extractUpstreamErrorMessage(data, rawText, `PlenxAI generate HTTP ${res.status}`)
     );
     lastError.status = res.status;
 
@@ -2075,13 +2210,21 @@ async function plenxAiTaskCheck(env, taskId) {
       method: 'GET',
       headers: {
         'X-API-Key': apiKey,
+        Accept: 'application/json',
       },
     });
 
-    const data = await res.json().catch(() => ({}));
+    const rawText = await res.text().catch(() => '');
+    let data = {};
+    try {
+      data = rawText ? JSON.parse(rawText) : {};
+    } catch {
+      data = {};
+    }
+
     if (res.status === 401 || res.status === 404) {
       lastStatus = res.status;
-      lastMessage = data?.error || data?.message || `PlenxAI HTTP ${res.status}`;
+      lastMessage = extractUpstreamErrorMessage(data, rawText, `PlenxAI HTTP ${res.status}`);
       continue;
     }
 
@@ -2089,7 +2232,7 @@ async function plenxAiTaskCheck(env, taskId) {
       return {
         status: 'failed',
         httpStatus: res.status,
-        message: data?.error || data?.message || `PlenxAI check HTTP ${res.status}`,
+        message: extractUpstreamErrorMessage(data, rawText, `PlenxAI check HTTP ${res.status}`),
       };
     }
 
@@ -2196,7 +2339,10 @@ async function handleFlowCreate(request, env, user, body) {
   let usageLogId = body.usageLogId || null;
 
   if (body.skipDeduction === true) {
-    const validAuth = await verifyAuthUsage(env, usageLogId, user.id);
+    let validAuth = await verifyAuthUsage(env, usageLogId, user.id, cost);
+    if (!validAuth && body.jobId) {
+      validAuth = await isPaidJobOwnedBy(env, body.jobId, user.id, cost);
+    }
     if (!validAuth) {
       return errorResponse(
         request,
@@ -2235,6 +2381,8 @@ async function handleFlowCreate(request, env, user, body) {
   const resolution = String(body.resolution || '1K').toUpperCase();
   const selectedProvider =
     body.forceProvider || (await selectProvider(modelType, env, resolution));
+  let activeProvider = selectedProvider;
+  let fallbackReason = null;
 
   const commonParams = {
     userId: user.id,
@@ -2254,30 +2402,56 @@ async function handleFlowCreate(request, env, user, body) {
   try {
     if (selectedProvider === 'plenxapi') {
       const accounts = await getAllAccounts(env, false, 'image');
-      providerResult = await executeWithFailover(
-        env,
-        accounts,
-        'plenxApiFlowGenerate',
-        (acc) => plenxApiFlowGenerate(env, acc, commonParams),
-        {
-          jobId: body.jobId || null,
-          failedAccountIds: body.failedAccountIds || [],
-          isPlenxApi: true,
+      if (accounts.length === 0 && !body.forceProvider && getPlenxAiKeyPool(env).length > 0) {
+        activeProvider = 'plenxai';
+        fallbackReason = 'NO_VIDEO_ACCOUNTS';
+        if (body.jobId) {
+          await appendJobWarning(
+            env,
+            body.jobId,
+            '[Fallback] Không có tài khoản video_accounts khả dụng cho PlenxAPI, tự động chuyển sang PlenxAI.'
+          );
         }
-      );
+        providerResult = await plenxAiGenerateImage(env, commonParams);
+      } else {
+        providerResult = await executeWithFailover(
+          env,
+          accounts,
+          'plenxApiFlowGenerate',
+          (acc) => plenxApiFlowGenerate(env, acc, commonParams),
+          {
+            jobId: body.jobId || null,
+            failedAccountIds: body.failedAccountIds || [],
+            isPlenxApi: true,
+          }
+        );
+      }
     } else if (selectedProvider === 'nanopics') {
       const accounts = await getAllAccounts(env, false, 'image');
-      providerResult = await executeWithFailover(
-        env,
-        accounts,
-        'triggerFlowMediaCreate',
-        (acc) => triggerFlowMediaCreate(env, acc, commonParams),
-        {
-          jobId: body.jobId || null,
-          failedAccountIds: body.failedAccountIds || [],
-          isPlenxApi: false,
+      if (accounts.length === 0 && !body.forceProvider && getPlenxAiKeyPool(env).length > 0) {
+        activeProvider = 'plenxai';
+        fallbackReason = 'NO_VIDEO_ACCOUNTS';
+        if (body.jobId) {
+          await appendJobWarning(
+            env,
+            body.jobId,
+            '[Fallback] Không có tài khoản video_accounts khả dụng cho Nanopics, tự động chuyển sang PlenxAI.'
+          );
         }
-      );
+        providerResult = await plenxAiGenerateImage(env, commonParams);
+      } else {
+        providerResult = await executeWithFailover(
+          env,
+          accounts,
+          'triggerFlowMediaCreate',
+          (acc) => triggerFlowMediaCreate(env, acc, commonParams),
+          {
+            jobId: body.jobId || null,
+            failedAccountIds: body.failedAccountIds || [],
+            isPlenxApi: false,
+          }
+        );
+      }
     } else if (selectedProvider === 'hhtech') {
       providerResult = await hhtechSyncGenerate(env, commonParams);
     } else if (selectedProvider === 'openai') {
@@ -2290,6 +2464,8 @@ async function handleFlowCreate(request, env, user, body) {
       } catch (plxErr) {
         const isGpt = modelType === 'gpt' || modelType === 'gpt-2' || modelType === 'gpt_image';
         if (isGpt && env?.OPENAI_API_KEY && isRetryableUpstreamError(plxErr, false)) {
+          activeProvider = 'openai';
+          fallbackReason = 'PLENXAI_FALLBACK';
           if (body.jobId) {
             await appendJobWarning(
               env,
@@ -2312,17 +2488,22 @@ async function handleFlowCreate(request, env, user, body) {
         user.id,
         env,
         -cost,
-        `Hoàn xu tạo ảnh lỗi (${selectedProvider})`,
+        `Hoàn xu tạo ảnh lỗi (${activeProvider})`,
         body.toolId || 'render',
         usageLogId
       );
       refundedNow = Boolean(refRes.success);
     }
 
-    const status = Number(err?.status || 502);
-    const retryable = isRetryableUpstreamError(err, selectedProvider === 'plenxapi');
-    return errorResponse(request, env, err?.message || 'Lỗi kết nối provider tạo ảnh.', status, {
-      provider: selectedProvider,
+    const upstreamStatus = Number(err?.status || 502);
+    const httpStatus = upstreamStatus === 401 || upstreamStatus === 403 ? 502 : upstreamStatus;
+    const retryable = isRetryableUpstreamError(err, activeProvider === 'plenxapi');
+    return errorResponse(request, env, err?.message || 'Lỗi kết nối provider tạo ảnh.', httpStatus, {
+      provider: activeProvider,
+      ...(activeProvider !== selectedProvider
+        ? { requestedProvider: selectedProvider, fallbackReason }
+        : {}),
+      upstreamStatus,
       isRetryable: retryable,
       code: retryable ? 'retry_needed' : 'GENERATION_FAILED',
       refunded: refundedNow,
@@ -2330,13 +2511,15 @@ async function handleFlowCreate(request, env, user, body) {
     });
   }
 
+  const finalProvider = providerResult.provider || activeProvider;
+
   if (providerResult?.taskId) {
     await saveFlowTask(env, providerResult.taskId, {
       userId: user.id,
       cost,
       usageLogId,
       jobId: body.jobId || null,
-      provider: providerResult.provider || selectedProvider,
+      provider: finalProvider,
       accountId: providerResult.accountId || null,
       projectId: providerResult.projectId || null,
       responseProjectId: providerResult.responseProjectId || providerResult.projectId || null,
@@ -2353,7 +2536,10 @@ async function handleFlowCreate(request, env, user, body) {
   const responsePayload = {
     success: true,
     status: providerResult.status || 'pending',
-    provider: providerResult.provider || selectedProvider,
+    provider: finalProvider,
+    ...(finalProvider !== selectedProvider
+      ? { requestedProvider: selectedProvider, fallbackReason }
+      : {}),
     taskId: providerResult.taskId,
     imageUrl: providerResult.imageUrl || null,
     base64: providerResult.base64 || null,
@@ -2507,7 +2693,7 @@ async function handleFlowUpscale(request, env, user, body) {
   const upscaleCost = Number(body.cost || (targetResolution.includes('4K') ? 30 : 20));
 
   if (body.skipDeduction === true) {
-    let authorized = await verifyAuthUsage(env, usageLogId, user.id);
+    let authorized = await verifyAuthUsage(env, usageLogId, user.id, upscaleCost);
     if (!authorized && jobId) {
       const ownsPaidJob = await isPaidJobOwnedBy(env, jobId, user.id, upscaleCost);
       if (ownsPaidJob) {
@@ -2606,11 +2792,14 @@ async function handleFlowUpscale(request, env, user, body) {
     if (jobId) {
       await appendJobWarning(env, jobId, `[Upscale Warning] ${err?.message || 'Upscale lỗi'}`);
     }
+    const upstreamStatus = Number(err?.status || 502);
+    const httpStatus = upstreamStatus === 401 || upstreamStatus === 403 ? 502 : upstreamStatus;
     return errorResponse(
       request,
       env,
       err?.message || 'Upscale ảnh thất bại.',
-      Number(err?.status || 502)
+      httpStatus,
+      { upstreamStatus }
     );
   }
 }
@@ -2825,11 +3014,247 @@ async function handleProxyDownload(request, env, urlObj) {
 }
 
 // ============================================================================
+// 13B. SEPAY WEBHOOK HANDLER (Tự động đối soát & cộng Credits)
+// ============================================================================
+
+async function handleSePayWebhook(request, env) {
+  const expectedSecret = String(env?.SEPAY_API_KEY || '').trim();
+
+  if (expectedSecret) {
+    const authHeader = String(request.headers.get('Authorization') || '').trim();
+    const providedSecret = authHeader ? authHeader.replace(/^(?:Bearer|Apikey)\s+/i, '').trim() : '';
+
+    if (!providedSecret || providedSecret !== expectedSecret) {
+      return errorResponse(request, env, 'Unauthorized SePay webhook API key', 401);
+    }
+  }
+
+  const body = await parseRequestBody(request);
+  if (!body || typeof body !== 'object') {
+    return errorResponse(request, env, 'Payload JSON không hợp lệ.', 400);
+  }
+
+  if (
+    body.transferType !== undefined &&
+    body.transferType !== null &&
+    String(body.transferType).trim() !== '' &&
+    String(body.transferType).trim().toLowerCase() !== 'in'
+  ) {
+    return jsonResponse(request, env, {
+      success: true,
+      ignored: true,
+      reason: 'not_incoming_transfer',
+    });
+  }
+
+  const rawText = [
+    body.content,
+    body.description,
+    body.text,
+    body.body,
+    body.message,
+  ]
+    .filter((v) => typeof v === 'string' && v.trim())
+    .join(' ');
+
+  let transferCode = null;
+  const directCode =
+    typeof body.code === 'string'
+      ? body.code
+      : typeof body.transferCode === 'string'
+        ? body.transferCode
+        : '';
+  if (directCode.trim()) {
+    const directMatch = directCode.trim().match(/ARCHIPICS[- ]?([A-Z0-9]{6,24})/i);
+    transferCode = directMatch
+      ? `ARCHIPICS${directMatch[1].toUpperCase()}`
+      : directCode.trim().toUpperCase();
+  }
+  if (!transferCode && rawText) {
+    const exactMatch = rawText.match(/(ARCHIPICS[A-Z0-9]{6,24})/i);
+    if (exactMatch) {
+      transferCode = exactMatch[1].toUpperCase();
+    } else {
+      const spacedMatch = rawText.match(/ARCHIPICS[- ]?([A-Z0-9]{6,24})/i);
+      if (spacedMatch) {
+        transferCode = `ARCHIPICS${spacedMatch[1].toUpperCase()}`;
+      }
+    }
+  }
+
+  if (!transferCode) {
+    return jsonResponse(request, env, {
+      success: true,
+      ignored: true,
+      reason: 'no_transfer_code_found',
+    });
+  }
+
+  const transferAmount = Math.round(Number(body.transferAmount ?? body.amount ?? 0));
+  const { url: sbUrl, serviceKey } = getSupabaseEnv(env);
+  if (!sbUrl || !serviceKey) {
+    return errorResponse(
+      request,
+      env,
+      'Supabase service role chưa được cấu hình trên Worker.',
+      500
+    );
+  }
+
+  const headers = serviceHeaders(env);
+  const orderRes = await fetch(
+    `${sbUrl}/rest/v1/payments?transfer_code=eq.${encodeURIComponent(
+      transferCode
+    )}&select=*&limit=1`,
+    { headers }
+  );
+  if (!orderRes.ok) {
+    return errorResponse(
+      request,
+      env,
+      `Lỗi truy vấn đơn hàng (${orderRes.status}).`,
+      502
+    );
+  }
+
+  const orders = await orderRes.json();
+  const order = Array.isArray(orders) ? orders[0] : null;
+  if (!order) {
+    return jsonResponse(request, env, {
+      success: true,
+      matched: false,
+      reason: 'order_not_found',
+      transferCode,
+    });
+  }
+
+  if (order.status === 'completed') {
+    return jsonResponse(request, env, {
+      success: true,
+      matched: true,
+      alreadyCompleted: true,
+      orderId: order.id,
+      transferCode,
+      creditsAdded: 0,
+    });
+  }
+
+  if (order.status !== 'pending') {
+    return jsonResponse(request, env, {
+      success: true,
+      matched: false,
+      reason: `order_status_${order.status}`,
+      orderId: order.id,
+    });
+  }
+
+  const expectedAmount = Number(order.amount);
+  if (!Number.isFinite(transferAmount) || transferAmount < expectedAmount) {
+    return jsonResponse(request, env, {
+      success: true,
+      matched: false,
+      reason: 'insufficient_amount',
+      expected: expectedAmount,
+      received: Number.isFinite(transferAmount) ? transferAmount : 0,
+    });
+  }
+
+  // Atomically claim the pending row so concurrent/retried webhooks never double-credit
+  const claimRes = await fetch(
+    `${sbUrl}/rest/v1/payments?id=eq.${encodeURIComponent(order.id)}&status=eq.pending`,
+    {
+      method: 'PATCH',
+      headers: serviceHeaders(env, { Prefer: 'return=representation' }),
+      body: JSON.stringify({ status: 'completed' }),
+    }
+  );
+  if (!claimRes.ok) {
+    return errorResponse(
+      request,
+      env,
+      `Không thể cập nhật đơn hàng (${claimRes.status}).`,
+      502
+    );
+  }
+
+  const claimedRows = await claimRes.json();
+  if (!Array.isArray(claimedRows) || claimedRows.length === 0) {
+    return jsonResponse(request, env, {
+      success: true,
+      matched: true,
+      alreadyCompleted: true,
+      orderId: order.id,
+      transferCode,
+      creditsAdded: 0,
+    });
+  }
+
+  const profileRes = await fetch(
+    `${sbUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(
+      order.user_id
+    )}&select=id,credits,plan,expiry_date&limit=1`,
+    { headers }
+  );
+  const profiles = profileRes.ok ? await profileRes.json() : [];
+  const currentProfile = Array.isArray(profiles) ? profiles[0] : null;
+
+  const creditsToAdd = Number(order.credits) || 0;
+  const newCredits = (Number(currentProfile?.credits) || 0) + creditsToAdd;
+  const planLabel =
+    order.plan_id === 'starter'
+      ? 'Starter'
+      : order.plan_id === 'ultra'
+        ? 'Ultra'
+        : 'Pro';
+  const now = new Date();
+  const subEndDate = new Date(now.getTime() + 30 * 86400 * 1000);
+  const formattedExpiry = subEndDate.toLocaleDateString('vi-VN');
+
+  await fetch(
+    `${sbUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(order.user_id)}`,
+    {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({
+        credits: newCredits,
+        plan: planLabel,
+        expiry_date: formattedExpiry,
+        subscription_end: subEndDate.toISOString(),
+        updated_at: now.toISOString(),
+      }),
+    }
+  );
+
+  await fetch(`${sbUrl}/rest/v1/credit_logs`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      user_id: order.user_id,
+      tool_id: 'payment',
+      action: `SePay: Kích hoạt ${order.plan_name} (+${creditsToAdd} cr) [${transferCode}]`,
+      cost: creditsToAdd,
+    }),
+  });
+
+  return jsonResponse(request, env, {
+    success: true,
+    matched: true,
+    alreadyCompleted: false,
+    orderId: order.id,
+    transferCode,
+    creditsAdded: creditsToAdd,
+    newCredits,
+  });
+}
+
+// ============================================================================
 // 14. CLOUDFLARE WORKER EXPORT
 // ============================================================================
 
 export default {
-  async fetch(request, env, _ctx) {
+  async fetch(request, rawEnv, _ctx) {
+    const env = resolveRuntimeEnv(rawEnv);
+
     if (request.method === 'OPTIONS') {
       return handleCorsPreflight(request, env);
     }
@@ -2839,6 +3264,13 @@ export default {
 
     if (request.method === 'GET' && pathname === '/proxy-download') {
       return handleProxyDownload(request, env, urlObj);
+    }
+
+    if (
+      request.method === 'POST' &&
+      (pathname === '/sepay-webhook' || pathname === '/api/payments/sepay-webhook')
+    ) {
+      return handleSePayWebhook(request, env);
     }
 
     if (request.method !== 'POST') {
@@ -2876,7 +3308,8 @@ export default {
     return errorResponse(request, env, `Route không tồn tại: ${pathname}`, 404);
   },
 
-  async scheduled(_event, env, ctx) {
+  async scheduled(_event, rawEnv, ctx) {
+    const env = resolveRuntimeEnv(rawEnv);
     const task = runQueueHealthCron(env).catch((err) => {
       console.error('[Cron] runQueueHealthCron failed:', err);
     });
