@@ -69,6 +69,7 @@ function buildWorkerEnv() {
     PLENXAI_API_KEY: process.env.PLENXAI_API_KEY || '',
     ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS || '',
     PROXY_ALLOWED_HOSTS: process.env.PROXY_ALLOWED_HOSTS || '',
+    SEPAY_API_KEY: process.env.SEPAY_API_KEY || '',
   };
 }
 
@@ -139,7 +140,7 @@ export function mountCloudflareWorkerBridge(
     scheduled?: (event: any, env: any, ctx: any) => Promise<void>;
   }
 ) {
-  const workerPaths = ['/flow-create', '/flow-check', '/flow-upscale', '/proxy-download'];
+  const workerPaths = ['/flow-create', '/flow-check', '/flow-upscale', '/proxy-download', '/sepay-webhook'];
 
   for (const routePath of workerPaths) {
     app.all(routePath, (req, res) => {

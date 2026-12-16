@@ -113,12 +113,13 @@ export const getSupabaseForRequest = (req, useServiceRole = false) => {
     return null;
   }
 
-  const keyToUse = useServiceRole && serviceRoleKey ? serviceRoleKey : anonKey || serviceRoleKey;
+  const usingServiceRole = Boolean(useServiceRole && serviceRoleKey);
+  const keyToUse = usingServiceRole ? serviceRoleKey : anonKey || serviceRoleKey;
   if (!keyToUse) return null;
 
   const authHeader = req?.headers?.authorization;
   const globalHeaders = {};
-  if (authHeader && authHeader.startsWith('Bearer ') && !useServiceRole) {
+  if (authHeader && authHeader.startsWith('Bearer ') && !usingServiceRole) {
     globalHeaders.Authorization = authHeader;
   }
 
@@ -1643,17 +1644,296 @@ app.get('/api/plans', async (req, res) => {
   });
 });
 
+const getExpectedWebhookSecret = () =>
+  String(process.env.SEPAY_API_KEY || '').trim();
+
+const isWebhookAutoVerifyEnabled = () => Boolean(getExpectedWebhookSecret());
+
+/**
+ * Parses a standard SePay webhook payload ({ transferType, transferAmount, code, content, ... }).
+ */
+const parseSePayPayload = (body = {}) => {
+  const isIncoming =
+    body.transferType === undefined ||
+    body.transferType === null ||
+    String(body.transferType).trim() === '' ||
+    String(body.transferType).trim().toLowerCase() === 'in';
+
+  const rawText = [body.content, body.description]
+    .filter((v) => typeof v === 'string' && v.trim())
+    .join(' ');
+
+  let transferCode = null;
+  const directCode = typeof body.code === 'string' ? body.code : typeof body.transferCode === 'string' ? body.transferCode : '';
+  if (directCode.trim()) {
+    const directMatch = directCode.trim().match(/ARCHIPICS[- ]?([A-Z0-9]{6,24})/i);
+    transferCode = directMatch
+      ? `ARCHIPICS${directMatch[1].toUpperCase()}`
+      : directCode.trim().toUpperCase();
+  }
+  if (!transferCode && rawText) {
+    const match = rawText.match(/ARCHIPICS[- ]?([A-Z0-9]{6,24})/i);
+    if (match) {
+      transferCode = `ARCHIPICS${match[1].toUpperCase()}`;
+    }
+  }
+
+  const numAmount = Number(body.transferAmount ?? body.amount ?? 0);
+  const amount = Number.isFinite(numAmount) && numAmount > 0 ? Math.round(numAmount) : 0;
+
+  return { isIncoming, transferCode, amount };
+};
+
+const syncMemoryOrder = (orderRecord) => {
+  const idx = memoryStore.payments.findIndex((p) => p.id === orderRecord.id);
+  if (idx >= 0) {
+    memoryStore.payments[idx] = { ...memoryStore.payments[idx], ...orderRecord };
+  } else {
+    memoryStore.payments.unshift(orderRecord);
+  }
+};
+
+const findPaymentOrder = async (req, { orderId, transferCode }) => {
+  const supabase = getSupabaseForRequest(req, true);
+  if (supabase) {
+    try {
+      let query = supabase.from('payments').select('*');
+      if (orderId) {
+        query = query.eq('id', orderId);
+      } else if (transferCode) {
+        query = query.eq('transfer_code', transferCode.toUpperCase());
+      }
+      const { data, error } = await query.maybeSingle();
+      if (!error && data) {
+        syncMemoryOrder(data);
+        return data;
+      }
+    } catch {
+      // Fallback to memoryStore
+    }
+  }
+
+  return (
+    memoryStore.payments.find((p) =>
+      orderId
+        ? p.id === orderId
+        : transferCode
+          ? String(p.transfer_code || '').toUpperCase() === transferCode.toUpperCase()
+          : false
+    ) || null
+  );
+};
+
+const loadUserProfileForOrder = async (req, userId, authUser = null) => {
+  const fallback = memoryStore.profiles.get(userId) || {
+    id: userId,
+    name: authUser?.user_metadata?.full_name || 'KTS ArchiPics',
+    email: authUser?.email || '',
+    credits: 60,
+    plan: 'Free',
+    expiry_date: 'Không giới hạn',
+  };
+
+  const supabase = getSupabaseForRequest(req, true);
+  if (supabase && userId) {
+    try {
+      const { data: dbProfile } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', userId)
+        .maybeSingle();
+      if (dbProfile) {
+        memoryStore.profiles.set(userId, dbProfile);
+        return dbProfile;
+      }
+    } catch {
+      // Keep fallback
+    }
+  }
+  return fallback;
+};
+
+/**
+ * Idempotently fulfills a pending payment order and credits the user's profile.
+ */
+const completePaymentOrder = async (req, order, sourceLabel = 'webhook', authUser = null) => {
+  const supabase = getSupabaseForRequest(req, true);
+  const now = new Date();
+  const plan = PRICING_PLANS[order.plan_id] || PRICING_PLANS.pro;
+  const creditsToAdd = Number(order.credits) || plan.credits;
+  const subEndDate = new Date(now.getTime() + (plan.durationDays || 30) * 86400 * 1000);
+  const formattedExpiry = subEndDate.toLocaleDateString('vi-VN');
+  const targetUserId = order.user_id || authUser?.id || 'user-opzen-01';
+
+  let completedOrder = {
+    ...order,
+    user_id: targetUserId,
+    status: 'completed',
+  };
+
+  if (supabase && order.user_id) {
+    const { data: existingRow } = await supabase
+      .from('payments')
+      .select('id, status')
+      .eq('id', order.id)
+      .maybeSingle();
+
+    if (existingRow) {
+      // Atomically claim the pending row so concurrent webhooks never double-credit
+      const { data: claimed, error: claimErr } = await supabase
+        .from('payments')
+        .update({ status: 'completed' })
+        .eq('id', order.id)
+        .eq('status', 'pending')
+        .select('*')
+        .maybeSingle();
+
+      if (claimErr || !claimed) {
+        return { alreadyCompleted: true, order: completedOrder, profile: null };
+      }
+      completedOrder = claimed;
+      syncMemoryOrder(completedOrder);
+    } else {
+      const memMatch = memoryStore.payments.find((p) => p.id === order.id);
+      if (memMatch && memMatch.status === 'completed') {
+        return { alreadyCompleted: true, order: memMatch, profile: null };
+      }
+      syncMemoryOrder(completedOrder);
+      try {
+        await supabase.from('payments').upsert(completedOrder, { onConflict: 'id' });
+      } catch {
+        // Ignore upsert warning if FK/user missing
+      }
+    }
+  } else {
+    const memMatch = memoryStore.payments.find((p) => p.id === order.id);
+    if (memMatch && memMatch.status === 'completed') {
+      return { alreadyCompleted: true, order: memMatch, profile: null };
+    }
+    syncMemoryOrder(completedOrder);
+  }
+
+  const currentProfile = await loadUserProfileForOrder(req, targetUserId, authUser);
+  const updatedProfile = {
+    ...currentProfile,
+    credits: (Number(currentProfile.credits) || 0) + creditsToAdd,
+    plan: plan.planLabel,
+    expiry_date: formattedExpiry,
+    subscription_end: subEndDate.toISOString(),
+    updated_at: now.toISOString(),
+  };
+  memoryStore.profiles.set(targetUserId, updatedProfile);
+
+  memoryStore.creditLogs.unshift({
+    id: `log-${Date.now()}`,
+    user_id: targetUserId,
+    tool_id: 'payment',
+    action: `Kích hoạt ${order.plan_name || plan.name} (+${creditsToAdd} cr) [${sourceLabel}: ${order.transfer_code}]`,
+    cost: creditsToAdd,
+    created_at: now.toISOString(),
+  });
+
+  if (supabase && targetUserId) {
+    try {
+      await supabase
+        .from('profiles')
+        .update({
+          credits: updatedProfile.credits,
+          plan: updatedProfile.plan,
+          expiry_date: updatedProfile.expiry_date,
+          subscription_end: updatedProfile.subscription_end,
+          updated_at: updatedProfile.updated_at,
+        })
+        .eq('id', targetUserId);
+
+      await supabase.from('credit_logs').insert({
+        user_id: targetUserId,
+        tool_id: 'payment',
+        action: `Kích hoạt ${order.plan_name || plan.name} (+${creditsToAdd} cr) [${sourceLabel}: ${order.transfer_code}]`,
+        cost: creditsToAdd,
+      });
+    } catch (err) {
+      console.warn('[API Payments] Sync Supabase notice:', err?.message);
+    }
+  }
+
+  return { alreadyCompleted: false, order: completedOrder, profile: updatedProfile };
+};
+
 app.post('/api/payments/create', async (req, res) => {
   const authUser = await extractAuthUser(req);
   const { planId, userId } = req.body || {};
   const plan = PRICING_PLANS[planId] || PRICING_PLANS.pro;
+  const targetUserId = authUser?.id || userId || null;
+
+  if (!targetUserId) {
+    return res.status(401).json({
+      ok: false,
+      error: 'Vui lòng đăng nhập để tạo đơn thanh toán.',
+    });
+  }
+
+  const autoVerifyEnabled = isWebhookAutoVerifyEnabled();
+  const thirtyMinsAgoMs = Date.now() - 30 * 60 * 1000;
+  const thirtyMinsAgoIso = new Date(thirtyMinsAgoMs).toISOString();
+  const supabase = getSupabaseForRequest(req, true);
+
+  // Reuse an active pending order (within 30m) so page reloads keep the same QR & transfer code
+  if (supabase) {
+    try {
+      const { data: existingDbOrder } = await supabase
+        .from('payments')
+        .select('*')
+        .eq('user_id', targetUserId)
+        .eq('plan_id', plan.id)
+        .eq('status', 'pending')
+        .gte('created_at', thirtyMinsAgoIso)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (existingDbOrder) {
+        syncMemoryOrder(existingDbOrder);
+        return res.json({
+          ok: true,
+          reused: true,
+          order: existingDbOrder,
+          autoVerifyEnabled,
+        });
+      }
+    } catch {
+      // Fallback to memoryStore
+    }
+  }
+
+  const existingMemOrder = memoryStore.payments.find(
+    (p) =>
+      p.user_id === targetUserId &&
+      p.plan_id === plan.id &&
+      p.status === 'pending' &&
+      new Date(p.created_at).getTime() >= thirtyMinsAgoMs
+  );
+  if (existingMemOrder) {
+    return res.json({
+      ok: true,
+      reused: true,
+      order: existingMemOrder,
+      autoVerifyEnabled,
+    });
+  }
 
   const orderId = `TX-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
-  const transferCode = `ARCHIPICS-${Math.floor(100000 + Math.random() * 900000)}`;
+  const shortUid =
+    String(targetUserId)
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .slice(0, 4)
+      .toUpperCase() || 'USER';
+  const rand = Math.floor(10000 + Math.random() * 90000);
+  const transferCode = `ARCHIPICS${shortUid}${plan.id.toUpperCase()}${rand}`;
 
   const order = {
     id: orderId,
-    user_id: authUser?.id || userId || null,
+    user_id: targetUserId,
     plan_id: plan.id,
     plan_name: plan.name,
     amount: plan.price,
@@ -1666,7 +1946,6 @@ app.post('/api/payments/create', async (req, res) => {
 
   memoryStore.payments.unshift(order);
 
-  const supabase = getSupabaseForRequest(req, true);
   if (supabase && order.user_id) {
     try {
       await supabase.from('payments').insert(order);
@@ -1678,102 +1957,176 @@ app.post('/api/payments/create', async (req, res) => {
   return res.json({
     ok: true,
     order,
+    autoVerifyEnabled,
   });
 });
+
+app.get('/api/payments/status/:orderId', async (req, res) => {
+  const authUser = await extractAuthUser(req);
+  const { orderId } = req.params;
+  const order = await findPaymentOrder(req, { orderId });
+
+  if (!order) {
+    return res.status(404).json({
+      ok: false,
+      error: 'Không tìm thấy đơn thanh toán.',
+    });
+  }
+
+  if (authUser?.id && order.user_id && order.user_id !== authUser.id) {
+    return res.status(403).json({
+      ok: false,
+      error: 'Bạn không có quyền xem đơn thanh toán này.',
+    });
+  }
+
+  let profile = null;
+  if (order.status === 'completed' && order.user_id) {
+    profile = await loadUserProfileForOrder(req, order.user_id, authUser);
+  }
+
+  return res.json({
+    ok: true,
+    status: order.status,
+    order,
+    profile,
+    autoVerifyEnabled: isWebhookAutoVerifyEnabled(),
+  });
+});
+
+const handlePaymentWebhook = async (req, res) => {
+  const expectedSecret = getExpectedWebhookSecret();
+  if (!expectedSecret) {
+    return res.status(503).json({
+      ok: false,
+      error: 'SEPAY_API_KEY chưa được cấu hình trên server.',
+    });
+  }
+
+  const authHeader = String(req.headers.authorization || '').trim();
+  const providedSecret = authHeader ? authHeader.replace(/^(?:Bearer|Apikey)\s+/i, '').trim() : '';
+
+  if (!providedSecret || providedSecret !== expectedSecret) {
+    return res.status(401).json({
+      ok: false,
+      error: 'Unauthorized SePay webhook API key',
+    });
+  }
+
+  const parsed = parseSePayPayload(req.body || {});
+  if (!parsed.isIncoming) {
+    return res.json({ ok: true, ignored: true, reason: 'not_incoming_transfer' });
+  }
+  if (!parsed.transferCode) {
+    return res.json({ ok: true, ignored: true, reason: 'no_transfer_code_found' });
+  }
+
+  const order = await findPaymentOrder(req, { transferCode: parsed.transferCode });
+  if (!order) {
+    return res.json({
+      ok: true,
+      matched: false,
+      reason: 'order_not_found',
+      transferCode: parsed.transferCode,
+    });
+  }
+
+  if (order.status === 'completed') {
+    return res.json({
+      ok: true,
+      matched: true,
+      alreadyCompleted: true,
+      orderId: order.id,
+      transferCode: order.transfer_code,
+      creditsAdded: 0,
+    });
+  }
+
+  if (order.status !== 'pending') {
+    return res.json({
+      ok: true,
+      matched: false,
+      reason: `order_status_${order.status}`,
+      orderId: order.id,
+    });
+  }
+
+  const expectedAmount = Number(order.amount);
+  if (!parsed.amount || parsed.amount < expectedAmount) {
+    return res.json({
+      ok: true,
+      matched: false,
+      reason: 'insufficient_amount',
+      expected: expectedAmount,
+      received: parsed.amount || 0,
+    });
+  }
+
+  const result = await completePaymentOrder(req, order, 'sepay-webhook');
+  return res.json({
+    ok: true,
+    matched: true,
+    alreadyCompleted: result.alreadyCompleted,
+    orderId: order.id,
+    transferCode: order.transfer_code,
+    creditsAdded: result.alreadyCompleted ? 0 : order.credits,
+    newCredits: result.profile?.credits ?? null,
+  });
+};
+
+app.post('/api/payments/sepay-webhook', handlePaymentWebhook);
+app.post('/sepay-webhook', handlePaymentWebhook);
 
 app.post('/api/payments/confirm', async (req, res) => {
   const authUser = await extractAuthUser(req);
   const { orderId, planId, transferCode, userId } = req.body || {};
-  const plan = PRICING_PLANS[planId] || PRICING_PLANS.pro;
-  const targetUserId = authUser?.id || userId || 'user-opzen-01';
-  const now = new Date();
-  const subEndDate = new Date(now.getTime() + (plan.durationDays || 30) * 86400 * 1000);
-  const formattedExpiry = subEndDate.toLocaleDateString('vi-VN');
+  const existingOrder =
+    orderId || transferCode ? await findPaymentOrder(req, { orderId, transferCode }) : null;
 
-  const supabase = getSupabaseForRequest(req, true);
-
-  // Đọc số dư thực tế từ Supabase profiles trước khi cộng Credits
-  let currentProfile = memoryStore.profiles.get(targetUserId) || {
-    id: targetUserId,
-    name: authUser?.user_metadata?.full_name || 'KTS ArchiPics',
-    email: authUser?.email || '',
-    credits: 60,
-    plan: 'Free',
-    expiry_date: 'Không giới hạn',
-  };
-
-  if (supabase && authUser?.id) {
-    try {
-      const { data: dbProfile } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', targetUserId)
-        .maybeSingle();
-      if (dbProfile) {
-        currentProfile = dbProfile;
-      }
-    } catch {
-      // Keep fallback profile
+  if (isWebhookAutoVerifyEnabled()) {
+    if (existingOrder?.status === 'completed') {
+      const profile = existingOrder.user_id
+        ? await loadUserProfileForOrder(req, existingOrder.user_id, authUser)
+        : null;
+      return res.json({
+        ok: true,
+        message: `Đơn hàng ${existingOrder.plan_name} đã được xác nhận tự động!`,
+        order: existingOrder,
+        profile,
+      });
     }
+    return res.status(403).json({
+      ok: false,
+      error:
+        'Hệ thống đang bật xác nhận tự động qua webhook ngân hàng. Vui lòng chuyển khoản đúng số tiền & nội dung rồi chờ 3–10 giây.',
+    });
   }
 
-  const txId = orderId || `TX-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
-  const uniqueTransferCode =
-    transferCode || `ARCHIPICS-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
-  const completedOrder = {
-    id: txId,
+  const plan = PRICING_PLANS[planId] || PRICING_PLANS.pro;
+  const targetUserId = authUser?.id || userId || 'user-opzen-01';
+  const orderToFulfill = existingOrder || {
+    id: orderId || `TX-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`,
     user_id: targetUserId,
     plan_id: plan.id,
     plan_name: plan.name,
     amount: plan.price,
     amount_formatted: `${plan.price.toLocaleString('vi-VN')} đ`,
     credits: plan.credits,
-    transfer_code: uniqueTransferCode,
-    status: 'completed',
-    created_at: now.toISOString(),
+    transfer_code:
+      transferCode || `ARCHIPICS${Date.now().toString().slice(-6)}${Math.floor(100 + Math.random() * 900)}`,
+    status: 'pending',
+    created_at: new Date().toISOString(),
   };
 
-  memoryStore.payments.unshift(completedOrder);
-
-  const updatedProfile = {
-    ...currentProfile,
-    credits: (Number(currentProfile.credits) || 0) + plan.credits,
-    plan: plan.planLabel,
-    expiry_date: formattedExpiry,
-    subscription_end: subEndDate.toISOString(),
-    updated_at: now.toISOString(),
-  };
-  memoryStore.profiles.set(targetUserId, updatedProfile);
-
-  if (supabase && authUser?.id) {
-    try {
-      await supabase.from('payments').upsert(completedOrder, { onConflict: 'id' });
-      await supabase
-        .from('profiles')
-        .update({
-          credits: updatedProfile.credits,
-          plan: updatedProfile.plan,
-          expiry_date: updatedProfile.expiry_date,
-          subscription_end: updatedProfile.subscription_end,
-          updated_at: updatedProfile.updated_at,
-        })
-        .eq('id', targetUserId);
-      await supabase.from('credit_logs').insert({
-        user_id: targetUserId,
-        tool_id: 'payment',
-        action: `Kích hoạt ${plan.name} (+${plan.credits} cr)`,
-        cost: plan.credits,
-      });
-    } catch (err) {
-      console.warn('[API Payments] Sync Supabase notice:', err?.message);
-    }
-  }
+  const result = await completePaymentOrder(req, orderToFulfill, 'manual-demo', authUser);
+  const profile =
+    result.profile || (await loadUserProfileForOrder(req, targetUserId, authUser));
 
   return res.json({
     ok: true,
-    message: `Đã xác nhận thanh toán ${plan.name} và cộng +${plan.credits} Credits!`,
-    order: completedOrder,
-    profile: updatedProfile,
+    message: `Đã xác nhận thanh toán ${orderToFulfill.plan_name} và cộng +${orderToFulfill.credits} Credits!`,
+    order: result.order,
+    profile,
   });
 });
 

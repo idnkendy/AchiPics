@@ -432,6 +432,186 @@ export const apiDeleteHistoryItem = async (id: string) => {
   });
 };
 
+const PAYMENT_PLANS: Record<
+  string,
+  { id: string; name: string; price: number; credits: number }
+> = {
+  starter: { id: 'starter', name: 'Gói Starter', price: 299000, credits: 3000 },
+  pro: { id: 'pro', name: 'Gói Pro Studio', price: 599000, credits: 7000 },
+  ultra: { id: 'ultra', name: 'Gói Ultra Enterprise', price: 1999000, credits: 25000 },
+};
+
+export const apiCreatePaymentOrder = async (payload: {
+  planId: string;
+  userId?: string;
+}) => {
+  const client = getSupabaseClient();
+  const session = await getCurrentSession();
+  const plan = PAYMENT_PLANS[payload.planId] || PAYMENT_PLANS.pro;
+
+  if (client && session?.user?.id) {
+    try {
+      const targetUserId = session.user.id;
+      const thirtyMinsAgoIso = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+
+      const { data: existingOrder, error: fetchErr } = await client
+        .from('payments')
+        .select('*')
+        .eq('user_id', targetUserId)
+        .eq('plan_id', plan.id)
+        .eq('status', 'pending')
+        .gte('created_at', thirtyMinsAgoIso)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (!fetchErr && existingOrder) {
+        return {
+          ok: true,
+          reused: true,
+          source: 'supabase' as const,
+          order: existingOrder,
+          autoVerifyEnabled: true,
+        };
+      }
+
+      const orderId = `TX-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
+      const shortUid =
+        targetUserId
+          .replace(/[^a-zA-Z0-9]/g, '')
+          .slice(0, 4)
+          .toUpperCase() || 'USER';
+      const rand = Math.floor(10000 + Math.random() * 90000);
+      const transferCode = `ARCHIPICS${shortUid}${plan.id.toUpperCase()}${rand}`;
+
+      const newOrder = {
+        id: orderId,
+        user_id: targetUserId,
+        plan_id: plan.id,
+        plan_name: plan.name,
+        amount: plan.price,
+        amount_formatted: `${plan.price.toLocaleString('vi-VN')} đ`,
+        credits: plan.credits,
+        transfer_code: transferCode,
+        status: 'pending',
+        created_at: new Date().toISOString(),
+      };
+
+      const { data: insertedOrder, error: insertErr } = await client
+        .from('payments')
+        .insert(newOrder)
+        .select('*')
+        .single();
+
+      if (!insertErr && insertedOrder) {
+        return {
+          ok: true,
+          source: 'supabase' as const,
+          order: insertedOrder,
+          autoVerifyEnabled: true,
+        };
+      }
+    } catch {
+      // Fall back to Express API below
+    }
+  }
+
+  return apiRequest<{
+    ok: boolean;
+    reused?: boolean;
+    source?: 'api' | 'supabase';
+    order: {
+      id: string;
+      user_id: string;
+      plan_id: string;
+      plan_name: string;
+      amount: number;
+      credits: number;
+      transfer_code: string;
+      status: string;
+      created_at: string;
+    };
+    autoVerifyEnabled?: boolean;
+  }>('/api/payments/create', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+};
+
+export const apiGetPaymentStatus = async (orderId: string) => {
+  const client = getSupabaseClient();
+  const session = await getCurrentSession();
+
+  if (client && session?.user?.id) {
+    try {
+      const { data: order, error } = await client
+        .from('payments')
+        .select('*')
+        .eq('id', orderId)
+        .maybeSingle();
+
+      if (!error && order) {
+        let profile: any = null;
+        if (order.status === 'completed' && order.user_id) {
+          const { data: dbProfile } = await client
+            .from('profiles')
+            .select('credits, plan, expiry_date')
+            .eq('id', order.user_id)
+            .maybeSingle();
+          if (dbProfile) profile = dbProfile;
+        }
+        return {
+          ok: true,
+          status: order.status as string,
+          order,
+          profile,
+          autoVerifyEnabled: true,
+        };
+      }
+    } catch {
+      // Fall back to Express API below
+    }
+  }
+
+  return apiRequest<{
+    ok: boolean;
+    status: string;
+    order: any;
+    profile: any;
+    autoVerifyEnabled?: boolean;
+  }>(`/api/payments/status/${encodeURIComponent(orderId)}`);
+};
+
+export const subscribeToPaymentOrder = (
+  orderId: string,
+  onCompleted: () => void
+): (() => void) => {
+  const client = getSupabaseClient();
+  if (!client || !orderId) return () => {};
+
+  const channel = client
+    .channel(`payment-${orderId}`)
+    .on(
+      'postgres_changes',
+      {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'payments',
+        filter: `id=eq.${orderId}`,
+      },
+      (payload) => {
+        if ((payload?.new as any)?.status === 'completed') {
+          onCompleted();
+        }
+      }
+    )
+    .subscribe();
+
+  return () => {
+    client.removeChannel(channel);
+  };
+};
+
 export const apiConfirmPaymentOrder = async (payload: {
   orderId?: string;
   planId: string;
