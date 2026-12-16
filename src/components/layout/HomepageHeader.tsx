@@ -112,7 +112,11 @@ export const HomepageHeader: React.FC = () => {
             {t('navPricing')}
           </button>
           <a
-            href="#contact"
+            href="/contacts"
+            onClick={(e) => {
+              e.preventDefault();
+              setActiveRoute('/contacts');
+            }}
             className={`text-[13px] font-medium tracking-[0.2px] transition-colors ${
               isLight
                 ? 'text-[#556074] hover:text-[#7E6439]'
@@ -398,8 +402,12 @@ export const HomepageHeader: React.FC = () => {
             </button>
 
             <a
-              href="#contact"
-              onClick={() => setIsMobileMenu(false)}
+              href="/contacts"
+              onClick={(e) => {
+                e.preventDefault();
+                setIsMobileMenu(false);
+                setActiveRoute('/contacts');
+              }}
               className={`text-base font-semibold p-3.5 rounded-xl border flex items-center gap-3 transition-colors cursor-pointer ${
                 isLight
                   ? 'text-[#1A2230] bg-[#FFFFFF] hover:bg-[#ECEEF2] border-[#D8DEE8]'

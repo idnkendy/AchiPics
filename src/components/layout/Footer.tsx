@@ -2,7 +2,7 @@ import React from 'react';
 import { useApp } from '../../context/AppContext';
 
 export const Footer: React.FC = () => {
-  const { setActiveRoute, setActiveMainTool, theme } = useApp();
+  const { setActiveRoute, setActiveMainTool, setActiveExtendedTool, theme } = useApp();
   const isLight = theme === 'light';
 
   return (
@@ -102,6 +102,7 @@ export const Footer: React.FC = () => {
               <li>
                 <button
                   onClick={() => {
+                    setActiveExtendedTool(null);
                     setActiveMainTool('render');
                     setActiveRoute('/image');
                   }}
@@ -115,6 +116,7 @@ export const Footer: React.FC = () => {
               <li>
                 <button
                   onClick={() => {
+                    setActiveExtendedTool(null);
                     setActiveMainTool('render');
                     setActiveRoute('/image');
                   }}
@@ -128,6 +130,7 @@ export const Footer: React.FC = () => {
               <li>
                 <button
                   onClick={() => {
+                    setActiveExtendedTool(null);
                     setActiveMainTool('renovation');
                     setActiveRoute('/image');
                   }}
@@ -141,6 +144,7 @@ export const Footer: React.FC = () => {
               <li>
                 <button
                   onClick={() => {
+                    setActiveExtendedTool(null);
                     setActiveMainTool('floorplan');
                     setActiveRoute('/image');
                   }}
@@ -177,6 +181,7 @@ export const Footer: React.FC = () => {
               <li>
                 <button
                   onClick={() => {
+                    setActiveExtendedTool(null);
                     setActiveMainTool('render');
                     setActiveRoute('/image');
                   }}

@@ -94,8 +94,8 @@ export const PublicPricing: React.FC = () => {
     <div
       className={`min-h-screen flex flex-col font-sans transition-colors ${
         isLight
-          ? 'bg-[#F4F7FC] text-[#06080D] selection:bg-[#2563EB] selection:text-[#FFFFFF]'
-          : 'bg-[#06080D] text-[#F4F7FB] selection:bg-[#A3E635] selection:text-[#06080D]'
+          ? 'bg-[#F8F5EE] text-[#0E1726] selection:bg-[#8E733D] selection:text-[#FFFFFF]'
+          : 'bg-[#0E1726] text-[#F1ECE2] selection:bg-[#D9C9A3] selection:text-[#0E1726]'
       }`}
     >
       <HomepageHeader />
@@ -105,15 +105,15 @@ export const PublicPricing: React.FC = () => {
         <div
           className={`absolute top-0 left-1/2 -translate-x-1/2 w-[900px] h-[500px] pointer-events-none ${
             isLight
-              ? 'bg-[radial-gradient(ellipse,rgba(37,99,235,0.08)_0%,transparent_70%)]'
-              : 'bg-[radial-gradient(ellipse,rgba(37,99,235,0.18)_0%,rgba(163,230,53,0.05)_40%,transparent_72%)]'
+              ? 'bg-[radial-gradient(ellipse,rgba(217,201,163,0.08)_0%,transparent_70%)]'
+              : 'bg-[radial-gradient(ellipse,rgba(217,201,163,0.18)_0%,rgba(142,115,61,0.05)_40%,transparent_72%)]'
           }`}
         />
         <div
           className={`absolute top-[600px] left-1/2 -translate-x-1/2 w-[800px] h-[400px] pointer-events-none ${
             isLight
-              ? 'bg-[radial-gradient(ellipse,rgba(37,99,235,0.04)_0%,transparent_70%)]'
-              : 'bg-[radial-gradient(ellipse,rgba(37,99,235,0.10)_0%,transparent_70%)]'
+              ? 'bg-[radial-gradient(ellipse,rgba(217,201,163,0.04)_0%,transparent_70%)]'
+              : 'bg-[radial-gradient(ellipse,rgba(217,201,163,0.10)_0%,transparent_70%)]'
           }`}
         />
 
@@ -123,23 +123,23 @@ export const PublicPricing: React.FC = () => {
             <div
               className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border text-xs font-semibold mb-4 shadow-sm ${
                 isLight
-                  ? 'bg-[#FFFFFF] border-[#C7D6EE] text-[#1D4ED8]'
-                  : 'bg-[#0D162B] border-[#1D3566] text-[#A3E635]'
+                  ? 'bg-[#FFFFFF] border-[#E2D9C8] text-[#7A6232]'
+                  : 'bg-[#16213A] border-[#24304A] text-[#D9C9A3]'
               }`}
             >
-              <Sparkles className={`w-3.5 h-3.5 ${isLight ? 'text-[#2563EB]' : 'text-[#A3E635]'}`} />
+              <Sparkles className={`w-3.5 h-3.5 ${isLight ? 'text-[#8E733D]' : 'text-[#D9C9A3]'}`} />
               <span>BẢNG GIÁ DỊCH VỤ</span>
             </div>
             <h1
               className={`text-3xl sm:text-4xl md:text-5xl font-bold font-serif-display tracking-tight ${
-                isLight ? 'text-[#06080D]' : 'text-[#F4F7FB]'
+                isLight ? 'text-[#0E1726]' : 'text-[#F1ECE2]'
               }`}
             >
               {t('pricingTitle')}
             </h1>
             <p
               className={`text-sm sm:text-base mt-3 max-w-xl mx-auto leading-relaxed ${
-                isLight ? 'text-[#475569]' : 'text-[#9BAAC6]'
+                isLight ? 'text-[#57657E]' : 'text-[#9AA3B5]'
               }`}
             >
               {t('pricingSubtitle')}
@@ -156,31 +156,31 @@ export const PublicPricing: React.FC = () => {
                   className={`relative rounded-2xl p-7 flex flex-col justify-between transition-all duration-300 ${
                     plan.isHot
                       ? isLight
-                        ? 'bg-[#FFFFFF] border-2 border-[#2563EB] shadow-2xl shadow-[#2563EB]/15 md:-translate-y-2 z-10'
-                        : 'bg-[#101E3A] border-2 border-[#A3E635] shadow-2xl shadow-[#A3E635]/10 md:-translate-y-2 z-10'
+                        ? 'bg-[#FFFFFF] border-2 border-[#8E733D] shadow-2xl shadow-[#8E733D]/15 md:-translate-y-2 z-10'
+                        : 'bg-[#1C2944] border-2 border-[#D9C9A3] shadow-2xl shadow-[#D9C9A3]/10 md:-translate-y-2 z-10'
                       : isLight
-                        ? 'bg-[#FFFFFF] border border-[#C7D6EE] hover:border-[#2563EB]/60 shadow-sm'
-                        : 'bg-[#0D162B] border border-[#1D3566] hover:border-[#2563EB] hover:bg-[#101E3A]/85'
+                        ? 'bg-[#FFFFFF] border border-[#E2D9C8] hover:border-[#8E733D]/60 shadow-sm'
+                        : 'bg-[#16213A] border border-[#24304A] hover:border-[#8E733D] hover:bg-[#1C2944]/85'
                   }`}
                 >
                   {plan.isHot && (
-                    <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-[#A3E635] text-[#06080D] text-[11px] font-extrabold uppercase tracking-wider shadow-md flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-[#06080D]" />
+                    <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-[#D9C9A3] text-[#0E1726] text-[11px] font-extrabold uppercase tracking-wider shadow-md flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-[#0E1726]" />
                       <span>{t('hotBadge')}</span>
                     </div>
                   )}
 
                   <div>
                     <div className="flex items-center justify-between">
-                      <h3 className={`text-xl font-bold ${isLight ? 'text-[#06080D]' : 'text-[#F4F7FB]'}`}>
+                      <h3 className={`text-xl font-bold ${isLight ? 'text-[#0E1726]' : 'text-[#F1ECE2]'}`}>
                         {plan.name}
                       </h3>
                       {plan.discountBadge && (
                         <span
                           className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
                             isLight
-                              ? 'bg-[#E4ECF9] text-[#1D4ED8] border-[#C7D6EE]'
-                              : 'bg-[#2563EB]/20 text-[#60A5FA] border-[#2563EB]/40'
+                              ? 'bg-[#F0EAE0] text-[#7A6232] border-[#E2D9C8]'
+                              : 'bg-[#8E733D]/20 text-[#DDCDA8] border-[#8E733D]/40'
                           }`}
                         >
                           {plan.discountBadge}
@@ -191,18 +191,18 @@ export const PublicPricing: React.FC = () => {
                     <div className="mt-4 flex items-baseline gap-2">
                       <span
                         className={`text-3xl sm:text-4xl font-extrabold tracking-tight ${
-                          isLight ? 'text-[#06080D]' : 'text-[#F4F7FB]'
+                          isLight ? 'text-[#0E1726]' : 'text-[#F1ECE2]'
                         }`}
                       >
                         {plan.price}
                       </span>
-                      <span className={`text-xs font-medium ${isLight ? 'text-[#475569]' : 'text-[#9BAAC6]'}`}>
+                      <span className={`text-xs font-medium ${isLight ? 'text-[#57657E]' : 'text-[#9AA3B5]'}`}>
                         {plan.period}
                       </span>
                     </div>
 
                     {plan.originalPrice && (
-                      <p className={`text-xs line-through mt-1 ${isLight ? 'text-[#64748B]' : 'text-[#66789C]'}`}>
+                      <p className={`text-xs line-through mt-1 ${isLight ? 'text-[#646E84]' : 'text-[#7C8699]'}`}>
                         Giá gốc: {plan.originalPrice}
                       </p>
                     )}
@@ -210,17 +210,17 @@ export const PublicPricing: React.FC = () => {
                     <div
                       className={`my-5 p-3.5 rounded-xl border flex items-center justify-between text-xs ${
                         isLight
-                          ? 'bg-[#EAF0FA] border-[#C7D6EE]'
-                          : 'bg-[#06080D] border-[#1D3566]'
+                          ? 'bg-[#FAF7F0] border-[#E2D9C8]'
+                          : 'bg-[#0E1726] border-[#24304A]'
                       }`}
                     >
-                      <span className={isLight ? 'text-[#475569]' : 'text-[#9BAAC6]'}>Dung lượng Credits:</span>
+                      <span className={isLight ? 'text-[#57657E]' : 'text-[#9AA3B5]'}>Dung lượng Credits:</span>
                       <span
                         className={`font-bold flex items-center gap-1.5 ${
-                          isLight ? 'text-[#1D4ED8]' : 'text-[#A3E635]'
+                          isLight ? 'text-[#7A6232]' : 'text-[#D9C9A3]'
                         }`}
                       >
-                        <Zap className={`w-3.5 h-3.5 ${isLight ? 'text-[#2563EB]' : 'text-[#A3E635]'}`} />
+                        <Zap className={`w-3.5 h-3.5 ${isLight ? 'text-[#8E733D]' : 'text-[#D9C9A3]'}`} />
                         {plan.credits}
                       </span>
                     </div>
@@ -230,12 +230,12 @@ export const PublicPricing: React.FC = () => {
                         <li
                           key={idx}
                           className={`flex items-start gap-2.5 text-xs leading-relaxed ${
-                            isLight ? 'text-[#334155]' : 'text-[#CBD5E1]'
+                            isLight ? 'text-[#3A4558]' : 'text-[#D5C9B4]'
                           }`}
                         >
                           <Check
                             className={`w-4 h-4 shrink-0 mt-0.5 ${
-                              isLight ? 'text-[#2563EB]' : 'text-[#A3E635]'
+                              isLight ? 'text-[#8E733D]' : 'text-[#D9C9A3]'
                             }`}
                           />
                           <span>{feat}</span>
@@ -249,8 +249,8 @@ export const PublicPricing: React.FC = () => {
                       <div
                         className={`w-full py-3.5 rounded-xl text-center text-xs font-bold border ${
                           isLight
-                            ? 'bg-[#EAF0FA] text-[#1D4ED8] border-[#2563EB]/40'
-                            : 'bg-[#06080D] text-[#A3E635] border-[#A3E635]/40'
+                            ? 'bg-[#FAF7F0] text-[#7A6232] border-[#8E733D]/40'
+                            : 'bg-[#0E1726] text-[#D9C9A3] border-[#D9C9A3]/40'
                         }`}
                       >
                         {t('currentPlan')}
@@ -260,10 +260,10 @@ export const PublicPricing: React.FC = () => {
                         onClick={() => handleSelectPlan(plan.id)}
                         className={`w-full py-3.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                           plan.isHot
-                            ? 'bg-[#A3E635] hover:bg-[#BEF264] text-[#06080D] shadow-lg shadow-[#A3E635]/20 hover:scale-[1.01]'
+                            ? 'bg-[#D9C9A3] hover:bg-[#EDE2C8] text-[#0E1726] shadow-lg shadow-[#D9C9A3]/20 hover:scale-[1.01]'
                             : isLight
-                              ? 'bg-[#2563EB] hover:bg-[#1D4ED8] text-[#FFFFFF] shadow-sm'
-                              : 'bg-[#101E3A] hover:bg-[#162952] border border-[#1D3566] hover:border-[#2563EB] text-[#F4F7FB]'
+                              ? 'bg-[#8E733D] hover:bg-[#7A6232] text-[#FFFFFF] shadow-sm'
+                              : 'bg-[#1C2944] hover:bg-[#1C2944] border border-[#24304A] hover:border-[#8E733D] text-[#F1ECE2]'
                         }`}
                       >
                         <span>{t('btnSelectPlan')}</span>
@@ -306,24 +306,24 @@ export const PublicPricing: React.FC = () => {
                   key={idx}
                   className={`p-4 rounded-xl border flex items-start gap-3 transition-colors ${
                     isLight
-                      ? 'bg-[#FFFFFF] border-[#C7D6EE]'
-                      : 'bg-[#0D162B] border-[#1D3566]'
+                      ? 'bg-[#FFFFFF] border-[#E2D9C8]'
+                      : 'bg-[#16213A] border-[#24304A]'
                   }`}
                 >
                   <div
                     className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 ${
                       isLight
-                        ? 'bg-[#E4ECF9] border-[#C7D6EE] text-[#2563EB]'
-                        : 'bg-[#101E3A] border-[#1D3566] text-[#A3E635]'
+                        ? 'bg-[#F0EAE0] border-[#E2D9C8] text-[#8E733D]'
+                        : 'bg-[#1C2944] border-[#24304A] text-[#D9C9A3]'
                     }`}
                   >
                     <Icon className="w-4 h-4" />
                   </div>
                   <div>
-                    <h4 className={`text-xs font-bold ${isLight ? 'text-[#06080D]' : 'text-[#F4F7FB]'}`}>
+                    <h4 className={`text-xs font-bold ${isLight ? 'text-[#0E1726]' : 'text-[#F1ECE2]'}`}>
                       {item.title}
                     </h4>
-                    <p className={`text-[11px] mt-0.5 leading-snug ${isLight ? 'text-[#475569]' : 'text-[#9BAAC6]'}`}>
+                    <p className={`text-[11px] mt-0.5 leading-snug ${isLight ? 'text-[#57657E]' : 'text-[#9AA3B5]'}`}>
                       {item.desc}
                     </p>
                   </div>
@@ -337,12 +337,12 @@ export const PublicPricing: React.FC = () => {
             <div className="text-center mb-8">
               <h2
                 className={`text-xl sm:text-2xl font-bold font-serif-display ${
-                  isLight ? 'text-[#06080D]' : 'text-[#F4F7FB]'
+                  isLight ? 'text-[#0E1726]' : 'text-[#F1ECE2]'
                 }`}
               >
                 Câu Hỏi Thường Gặp
               </h2>
-              <p className={`text-xs sm:text-sm mt-1 ${isLight ? 'text-[#475569]' : 'text-[#9BAAC6]'}`}>
+              <p className={`text-xs sm:text-sm mt-1 ${isLight ? 'text-[#57657E]' : 'text-[#9AA3B5]'}`}>
                 Giải đáp nhanh các thắc mắc về thanh toán và quyền lợi sử dụng
               </p>
             </div>
@@ -355,22 +355,22 @@ export const PublicPricing: React.FC = () => {
                     key={index}
                     className={`rounded-xl border overflow-hidden transition-all ${
                       isLight
-                        ? 'bg-[#FFFFFF] border-[#C7D6EE]'
-                        : 'bg-[#0D162B] border-[#1D3566]'
+                        ? 'bg-[#FFFFFF] border-[#E2D9C8]'
+                        : 'bg-[#16213A] border-[#24304A]'
                     }`}
                   >
                     <button
                       onClick={() => setOpenFaq(isOpen ? null : index)}
                       className={`w-full p-4 text-left flex items-center justify-between gap-4 cursor-pointer transition-colors ${
-                        isLight ? 'hover:bg-[#EAF0FA]/60' : 'hover:bg-[#101E3A]/60'
+                        isLight ? 'hover:bg-[#FAF7F0]/60' : 'hover:bg-[#1C2944]/60'
                       }`}
                     >
-                      <span className={`text-xs sm:text-sm font-semibold ${isLight ? 'text-[#06080D]' : 'text-[#F4F7FB]'}`}>
+                      <span className={`text-xs sm:text-sm font-semibold ${isLight ? 'text-[#0E1726]' : 'text-[#F1ECE2]'}`}>
                         {faq.q}
                       </span>
                       <ChevronDown
                         className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
-                          isLight ? 'text-[#2563EB]' : 'text-[#A3E635]'
+                          isLight ? 'text-[#8E733D]' : 'text-[#D9C9A3]'
                         } ${isOpen ? 'rotate-180' : ''}`}
                       />
                     </button>
@@ -378,8 +378,8 @@ export const PublicPricing: React.FC = () => {
                       <div
                         className={`px-4 pb-4 pt-2 text-xs leading-relaxed border-t ${
                           isLight
-                            ? 'text-[#475569] border-[#DCE5F5]'
-                            : 'text-[#9BAAC6] border-[#1D3566]/60'
+                            ? 'text-[#57657E] border-[#EDE5D6]'
+                            : 'text-[#9AA3B5] border-[#24304A]/60'
                         }`}
                       >
                         {faq.a}
