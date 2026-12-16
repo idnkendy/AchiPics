@@ -62,6 +62,7 @@ export interface GenerateFlowImageParams {
   seed?: number;
   signal?: AbortSignal;
   onStatusChange?: (stageText: string) => void;
+  onUsageLogId?: (usageLogId: string) => void;
 }
 
 export interface GeneratedImageResult {
@@ -127,9 +128,8 @@ function wait(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-function isFailFastSafetyError(status: number | undefined, message: string): boolean {
+function isFailFastSafetyError(_status: number | undefined, message: string): boolean {
   const upper = String(message || '').toUpperCase();
-  if (status === 400) return true;
   return (
     upper.includes('INVALID_ARGUMENT') ||
     upper.includes('SAFETY') ||
@@ -364,11 +364,19 @@ export async function generateFlowImage(
         continue;
       }
 
+      if (err?.payload?.refunded !== undefined) {
+        (err as any).backendRefunded = Boolean(err.payload.refunded);
+      }
+      if (err?.payload?.usageLogId) {
+        (err as any).usageLogId = err.payload.usageLogId;
+      }
+
       throw err;
     }
 
     if (createRes.usageLogId) {
       currentUsageLogId = createRes.usageLogId;
+      params.onUsageLogId?.(createRes.usageLogId);
     }
 
     const provider = String(createRes.provider || 'plenxapi').toLowerCase();

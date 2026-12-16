@@ -2,10 +2,12 @@ import React from 'react';
 import { ARCH_ASSETS } from '../../data/mockAssets';
 import { StudioWorkspace } from './StudioWorkspace';
 
-import modeArchImg from '../../assets/images/mode_architecture_1794987577559.jpg';
-import modeInteriorImg from '../../assets/images/mode_interior_1794987578425.jpg';
-import modeUrbanImg from '../../assets/images/mode_urban_1794987578552.jpg';
-import renoFacadeImg from '../../assets/images/renovation_facade_1794989362282.jpg';
+import { DEMO_IMAGES } from '../../data/demoImages';
+
+const modeArchImg = DEMO_IMAGES.modeArchitecture;
+const modeInteriorImg = DEMO_IMAGES.modeInterior;
+const modeUrbanImg = DEMO_IMAGES.modeUrban;
+const renoFacadeImg = DEMO_IMAGES.renovationFacade;
 
 export const ViewSync: React.FC = () => {
   return (
@@ -138,12 +140,6 @@ export const ViewSync: React.FC = () => {
           ],
         },
       ]}
-      resultPoolsByMode={{
-        sync: [modeArchImg, renoFacadeImg, ARCH_ASSETS.heroVilla, modeUrbanImg],
-        creative: [renoFacadeImg, modeArchImg, ARCH_ASSETS.renovationAfter, modeInteriorImg],
-        batch: [modeArchImg, modeUrbanImg, renoFacadeImg, ARCH_ASSETS.landscapeUrban],
-        relight: [ARCH_ASSETS.heroVilla, renoFacadeImg, modeArchImg, modeInteriorImg],
-      }}
       comparatorBeforeLabel="GÓC MỚI AI"
       comparatorAfterLabel="ẢNH NEO GỐC"
       emptyHintText="Tải ảnh góc chuẩn ở Bước 1, chọn góc máy đích và số lượng biến thể rồi bấm BẮT ĐẦU RENDER."

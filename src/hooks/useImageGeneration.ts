@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import {
+  ApiRequestError,
   calculateUnitCost,
   cleanupStuckJobs,
   createJob,
@@ -370,8 +371,10 @@ export function useImageGeneration() {
 
       await Promise.allSettled(
         preparedSlots.map(async (slot) => {
+          let retryDirectDeducted = false;
+          let preRefundedForDirectRetry = false;
           try {
-            const genResult = await generateImage({
+            const baseGenParams = {
               prompt: trimmedPrompt,
               modelType: input.modelType,
               resolution: input.resolution,
@@ -381,17 +384,71 @@ export function useImageGeneration() {
               sourceImage: input.sourceImage,
               referenceImages: input.referenceImages,
               jobId: slot.jobId,
-              usageLogId: slot.usageLogId,
-              skipDeduction: true,
-              idempotencyKey: `${batchIdBase}_${slot.index}`,
               cost: slot.cost,
               signal: abortController.signal,
-              onStatusChange: (stageText) => {
+              onStatusChange: (stageText: string) => {
                 setSlots((prev) =>
                   prev.map((s) => (s.index === slot.index ? { ...s, stageText } : s))
                 );
               },
-            });
+            };
+
+            let genResult;
+            try {
+              genResult = await generateImage({
+                ...baseGenParams,
+                usageLogId: slot.usageLogId,
+                skipDeduction: true,
+                idempotencyKey: `${batchIdBase}_${slot.index}`,
+              });
+            } catch (firstErr: any) {
+              const isUsageAuthMismatch =
+                firstErr instanceof ApiRequestError &&
+                firstErr.status === 403 &&
+                (firstErr.code === 'INVALID_USAGE_AUTH' ||
+                  String(firstErr.message || '').includes('skipDeduction'));
+
+              if (!isUsageAuthMismatch) {
+                throw firstErr;
+              }
+
+              // Fallback for remote Worker missing FLOW_KV binding: refund pre-deducted slot,
+              // then let /flow-create handle atomic deduction directly.
+              const refundRes = await refundCreditsForJob({
+                amount: slot.cost,
+                usageLogId: slot.usageLogId,
+                reason: `Đồng bộ phiên trừ xu (${slot.jobId.slice(0, 8)})`,
+              });
+              if (refundRes.credits !== null) {
+                setUser((prev) => ({ ...prev, credits: refundRes.credits! }));
+              } else if (refundRes.refunded > 0) {
+                setUser((prev) => ({ ...prev, credits: prev.credits + refundRes.refunded }));
+              }
+              preRefundedForDirectRetry = true;
+              slot.usageLogId = null;
+
+              genResult = await generateImage({
+                ...baseGenParams,
+                usageLogId: null,
+                skipDeduction: false,
+                idempotencyKey: `${batchIdBase}_${slot.index}_direct`,
+                onUsageLogId: (newUsageLogId) => {
+                  slot.usageLogId = newUsageLogId;
+                  if (!retryDirectDeducted) {
+                    retryDirectDeducted = true;
+                    setUser((prev) => ({
+                      ...prev,
+                      credits: Math.max(0, prev.credits - slot.cost),
+                    }));
+                    setSlots((prev) =>
+                      prev.map((s) =>
+                        s.index === slot.index ? { ...s, usageLogId: newUsageLogId } : s
+                      )
+                    );
+                  }
+                },
+              });
+            }
 
             if (slot.settled) return;
             slot.settled = true;
@@ -428,12 +485,13 @@ export function useImageGeneration() {
                 );
                 addHistoryItem({
                   id: `${input.toolId}-${slot.jobId}`,
+                  jobId: slot.jobId,
                   tool: input.toolId,
                   toolName: input.toolName,
                   prompt: trimmedPrompt,
                   resultImage: permanentUrl,
                   originalImage: input.sourceImage || undefined,
-                  createdAt: new Date().toLocaleString('vi-VN'),
+                  createdAt: new Date().toISOString(),
                   isFavorite: false,
                   aspectRatio: input.aspectRatio,
                   style: input.styleLabel,
@@ -461,11 +519,23 @@ export function useImageGeneration() {
               error_message: friendlyMessage,
             });
 
-            await safeRefundSlot(
-              slot,
-              `Hoàn xu ảnh #${slot.index + 1} lỗi (${slot.jobId.slice(0, 8)})`,
-              Boolean(err?.backendRefunded)
-            );
+            if (preRefundedForDirectRetry && !retryDirectDeducted) {
+              // Direct retry failed before UI deducted again; backend already refunded or never deducted.
+              slot.refunded = true;
+              totalRefundedCredits += slot.cost;
+              refundedJobCount += 1;
+              setSlots((prev) =>
+                prev.map((s) =>
+                  s.index === slot.index ? { ...s, refundedAmount: slot.cost } : s
+                )
+              );
+            } else {
+              await safeRefundSlot(
+                slot,
+                `Hoàn xu ảnh #${slot.index + 1} lỗi (${slot.jobId.slice(0, 8)})`,
+                Boolean(err?.backendRefunded)
+              );
+            }
 
             setSlots((prev) =>
               prev.map((s) =>

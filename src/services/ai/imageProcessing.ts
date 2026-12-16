@@ -6,7 +6,8 @@
  * - `compressImageToWebP`: compresses to WebP quality 0.95 with max dimension 4096px
  */
 
-const GATEWAY_BASE = (import.meta.env.VITE_API_GATEWAY_URL || '').replace(/\/+$/, '');
+const DEFAULT_GATEWAY_URL = 'https://icy-paper-e9f5.idnkendy.workers.dev';
+const GATEWAY_BASE = (import.meta.env.VITE_API_GATEWAY_URL || DEFAULT_GATEWAY_URL).replace(/\/+$/, '');
 
 export function getProxyDownloadUrl(remoteUrl: string): string {
   return `${GATEWAY_BASE}/proxy-download?url=${encodeURIComponent(remoteUrl)}`;
