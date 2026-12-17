@@ -26,6 +26,15 @@ import {
   ModelKind,
 } from './jobService';
 import { sanitizePromptText } from './promptSanitizer';
+import {
+  clampResolutionForVersion,
+  getNanoBananaCost,
+  getNanoBananaVersion,
+  getNanoThinkingLevel,
+  NanoBananaVersion,
+  NanoThinkingLevel,
+  needsUpscaleStep,
+} from './imagePricing';
 
 export const SAFETY_POLICY_VIOLATION = 'SAFETY_POLICY_VIOLATION';
 
@@ -60,6 +69,8 @@ export interface GenerateFlowImageParams {
   idempotencyKey?: string;
   cost?: number;
   seed?: number;
+  nanoBananaVersion?: NanoBananaVersion;
+  thinkingLevel?: NanoThinkingLevel;
   signal?: AbortSignal;
   onStatusChange?: (stageText: string) => void;
   onUsageLogId?: (usageLogId: string) => void;
@@ -192,7 +203,7 @@ async function resolveResultImageUrl(
 
 async function runFlowUpscaleStep(params: {
   mediaId: string;
-  targetResolution: '2K' | '4K';
+  targetResolution: '2K' | '4K' | '8K';
   provider: string;
   accountId: string | null;
   projectId: string | null;
@@ -200,6 +211,7 @@ async function runFlowUpscaleStep(params: {
   usageLogId?: string | null;
   cost?: number;
   aspectRatio: string;
+  nanoBananaVersion: NanoBananaVersion;
   signal?: AbortSignal;
   onStatusChange?: (stageText: string) => void;
 }): Promise<string> {
@@ -217,8 +229,11 @@ async function runFlowUpscaleStep(params: {
       projectId: params.projectId,
       jobId: params.jobId || null,
       usageLogId: params.usageLogId || null,
+      nanoBananaVersion: params.nanoBananaVersion,
+      imageModelName: params.nanoBananaVersion === 'nb2' ? 'BELUGA' : undefined,
       skipDeduction: true,
-      cost: params.cost || (params.targetResolution === '4K' ? 30 : 20),
+      cost:
+        params.cost || getNanoBananaCost(params.targetResolution, params.nanoBananaVersion),
     },
   });
 
@@ -277,8 +292,13 @@ export async function generateFlowImage(
     throw new Error('Vui lòng nhập mô tả Prompt trước khi tạo ảnh.');
   }
 
-  // Normalize input images on Canvas: 1280px for Standard, 2048px for Pro (1K/2K/4K/GPT)
-  const maxDim = params.modelType === 'image' && params.resolution === 'Standard' ? 1280 : 2048;
+  // Normalize input images on Canvas: 2048px for all Nano Banana / GPT requests
+  const maxDim = 2048;
+  const nanoVersion: NanoBananaVersion =
+    params.modelType === 'gpt' ? 'nb3' : params.nanoBananaVersion || getNanoBananaVersion();
+  const effectiveResolution = clampResolutionForVersion(params.resolution, nanoVersion);
+  const thinkingLevel: NanoThinkingLevel =
+    params.thinkingLevel || getNanoThinkingLevel();
   const rawInputs: string[] = [];
   if (params.sourceImage) rawInputs.push(params.sourceImage);
   if (Array.isArray(params.referenceImages)) {
@@ -321,10 +341,16 @@ export async function generateFlowImage(
           action: 'flow_media_create',
           prompt: cleanPrompt,
           modelType: params.modelType,
-          resolution: params.resolution,
+          resolution: effectiveResolution,
           gptMode: params.gptMode || 'low',
           aspectRatio: params.aspectRatio,
-          imageModel: params.imageModel || 'GEM_PIX_2',
+          imageModel:
+            params.modelType !== 'gpt' && nanoVersion === 'nb2'
+              ? 'BELUGA'
+              : params.imageModel || 'GEM_PIX_2',
+          nanoBananaVersion: params.modelType === 'gpt' ? undefined : nanoVersion,
+          thinkingLevel:
+            params.modelType === 'gpt' || nanoVersion === 'nb2' ? undefined : thinkingLevel,
           numberOfImages: 1,
           referenceImages: normalizedReferences,
           jobId: params.jobId || null,
@@ -500,12 +526,14 @@ export async function generateFlowImage(
       }
     }
 
-    // Optional Upscale 2K/4K for Flow providers (plenxapi / nanopics)
+    // Upscale theo phân luồng Opzen:
+    //  - NB2: tạo 1K → 2K & 4K đều upscale
+    //  - NB3: 1K/2K tạo thẳng; 4K (từ 1k) & 8K (từ 2k) mới upscale
     let upscaled = false;
     let upscaleWarning: string | null = null;
     const isFlowUpscaleEligible =
       params.modelType !== 'gpt' &&
-      (params.resolution === '2K' || params.resolution === '4K') &&
+      needsUpscaleStep(effectiveResolution, nanoVersion, provider) &&
       !NON_UPSCALE_PROVIDERS.has(provider) &&
       Boolean(mediaId);
 
@@ -513,7 +541,7 @@ export async function generateFlowImage(
       try {
         const upscaledUrl = await runFlowUpscaleStep({
           mediaId,
-          targetResolution: params.resolution as '2K' | '4K',
+          targetResolution: effectiveResolution as '2K' | '4K' | '8K',
           provider,
           accountId,
           projectId,
@@ -521,16 +549,18 @@ export async function generateFlowImage(
           usageLogId: currentUsageLogId,
           cost: params.cost,
           aspectRatio: params.aspectRatio,
+          nanoBananaVersion: nanoVersion,
           signal: params.signal,
           onStatusChange: params.onStatusChange,
         });
         finalImageUrl = upscaledUrl;
         upscaled = true;
       } catch (upErr: any) {
-        // Fallback: keep original 1K image and log warning to DB (never fail job!)
-        upscaleWarning = `Không thể upscale lên ${params.resolution} (${
+        // Fallback: keep original base image and log warning to DB (never fail job!)
+        const baseLabel = nanoVersion === 'nb3' && effectiveResolution === '8K' ? '2K' : '1K';
+        upscaleWarning = `Không thể upscale lên ${effectiveResolution} (${
           upErr?.message || 'lỗi tạm thời'
-        }), giữ nguyên ảnh 1K gốc.`;
+        }), giữ nguyên ảnh ${baseLabel} gốc.`;
         if (params.jobId) {
           await appendClientJobWarning(params.jobId, `[Upscale Fallback] ${upscaleWarning}`);
         }

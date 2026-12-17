@@ -18,12 +18,17 @@ import {
   ApiRequestError,
   calculateUnitCost,
   cleanupStuckJobs,
+  clampResolutionForVersion,
   createJob,
   deductCreditsForJob,
   generateImage,
+  getNanoBananaVersion,
+  getNanoThinkingLevel,
   GptMode,
   ImageResolution,
   ModelKind,
+  NanoBananaVersion,
+  NanoThinkingLevel,
   persistGenerationResult,
   refundCreditsForJob,
   SAFETY_POLICY_VIOLATION,
@@ -37,6 +42,8 @@ export interface GenerationBatchInput {
   modelType: ModelKind;
   resolution: ImageResolution;
   gptMode: GptMode;
+  nanoBananaVersion?: NanoBananaVersion;
+  thinkingLevel?: NanoThinkingLevel;
   aspectRatio: string;
   numberOfImages: number;
   imageModel?: string;
@@ -143,10 +150,16 @@ export function useImageGeneration() {
       }
 
       const count = Math.max(1, Math.min(4, input.numberOfImages));
+      // Phiên bản Nano Banana & độ phân giải thực tế (NB2 không có 8K -> hạ về 4K)
+      const nbVersion: NanoBananaVersion =
+        input.modelType === 'gpt' ? 'nb3' : input.nanoBananaVersion || getNanoBananaVersion();
+      const effectiveResolution = clampResolutionForVersion(input.resolution, nbVersion);
+      const thinkingLevel: NanoThinkingLevel = input.thinkingLevel || getNanoThinkingLevel();
       const perImageCost = calculateUnitCost({
         modelType: input.modelType,
-        resolution: input.resolution,
+        resolution: effectiveResolution,
         gptMode: input.gptMode,
+        nanoBananaVersion: nbVersion,
       });
       const totalEstimatedCost = perImageCost * count;
 
@@ -183,7 +196,7 @@ export function useImageGeneration() {
       const toolSlug =
         input.modelType === 'gpt'
           ? `${input.toolId}_gpt_${input.gptMode}`
-          : `${input.toolId}_${input.resolution.toLowerCase()}`;
+          : `${input.toolId}_${nbVersion}_${effectiveResolution.toLowerCase()}`;
 
       // Step 1: Parallel `Promise.allSettled` to deduct credits & createJob('processing') per image
       const prepResults = await Promise.allSettled(
@@ -192,11 +205,14 @@ export function useImageGeneration() {
             cost: perImageCost,
             toolId: toolSlug,
             reason: `${input.toolName} (${
-              input.modelType === 'gpt' ? `GPT ${input.gptMode}` : input.resolution
+              input.modelType === 'gpt'
+                ? `GPT ${input.gptMode}`
+                : `${nbVersion === 'nb2' ? 'NB2' : 'NB3'} ${effectiveResolution}`
             }) #${idx + 1}`,
             modelType: input.modelType,
-            resolution: input.resolution,
+            resolution: effectiveResolution,
             gptMode: input.gptMode,
+            nanoBananaVersion: nbVersion,
           });
 
           if (deduction.credits !== null) {
@@ -377,8 +393,10 @@ export function useImageGeneration() {
             const baseGenParams = {
               prompt: trimmedPrompt,
               modelType: input.modelType,
-              resolution: input.resolution,
+              resolution: effectiveResolution,
               gptMode: input.gptMode,
+              nanoBananaVersion: nbVersion,
+              thinkingLevel,
               aspectRatio: input.aspectRatio,
               imageModel: input.imageModel,
               sourceImage: input.sourceImage,
@@ -462,7 +480,7 @@ export function useImageGeneration() {
                       ...s,
                       status: 'completed',
                       stageText: genResult.upscaled
-                        ? `Hoàn tất (${input.resolution})`
+                        ? `Hoàn tất (${effectiveResolution})`
                         : 'Hoàn tất',
                       imageUrl: genResult.imageUrl,
                       provider: genResult.provider,

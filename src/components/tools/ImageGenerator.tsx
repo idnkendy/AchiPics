@@ -4,6 +4,7 @@ import { ARCH_ASSETS } from '../../data/mockAssets';
 import { useImageGeneration } from '../../hooks/useImageGeneration';
 import {
   calculateBatchCost,
+  clampResolutionForVersion,
   getProxyDownloadUrl,
   GptMode,
   ImageResolution,
@@ -12,6 +13,7 @@ import {
 } from '../../services/ai';
 import { BeforeAfterSlider } from '../common/BeforeAfterSlider';
 import { ImageZoomModal } from '../common/ImageZoomModal';
+import { NanoModelPicker, useNanoBananaVersion } from '../common/NanoModelPicker';
 import { OptionSelector, StudioModeCard, StudioOptionGroup } from './StudioWorkspace';
 
 import { DEMO_IMAGES } from '../../data/demoImages';
@@ -22,30 +24,6 @@ const modeLandscapeImg = DEMO_IMAGES.modeLandscape;
 const modeUrbanImg = DEMO_IMAGES.modeUrban;
 
 const ASPECT_RATIOS = ['1:1', '4:3', '3:4', '16:9', '9:16'] as const;
-
-const IMAGE_RESOLUTION_TIERS: {
-  key: ImageResolution;
-  badge: string;
-  name: string;
-  desc: string;
-  cost: number;
-}[] = [
-  { key: 'Standard', badge: 'Nhanh', name: 'Standard', desc: 'Xem nhanh bố cục và hình khối', cost: 5 },
-  { key: '1K', badge: 'Chi tiết', name: '1K', desc: 'Cân bằng tốc độ và độ sắc nét', cost: 10 },
-  { key: '2K', badge: 'Sắc nét', name: '2K', desc: 'Chuẩn trình bày chủ đầu tư (auto-upscale)', cost: 20 },
-  { key: '4K', badge: 'Siêu thực', name: '4K', desc: 'Chất lượng studio in ấn (auto-upscale)', cost: 30 },
-];
-
-const GPT_MODE_TIERS: {
-  key: GptMode;
-  badge: string;
-  name: string;
-  desc: string;
-  cost: number;
-}[] = [
-  { key: 'low', badge: 'Nhanh', name: 'Low (Cơ bản)', desc: 'Kết xuất ổn định, tiết kiệm xu', cost: 15 },
-  { key: 'medium', badge: 'Studio', name: 'Medium (Cao cấp)', desc: 'Chi tiết vật liệu & ánh sáng sâu', cost: 40 },
-];
 
 const AUTO_PROMPTS_BY_MODE: Record<string, string[]> = {
   architecture: [
@@ -211,6 +189,7 @@ export const ImageGenerator: React.FC = () => {
   const [aspectRatio, setAspectRatio] = useState<string>('16:9');
   const [modelType, setModelType] = useState<ModelKind>('image');
   const [resolution, setResolution] = useState<ImageResolution>('2K');
+  const nbVersion = useNanoBananaVersion();
   const [gptMode, setGptMode] = useState<GptMode>('low');
   const [imageCount, setImageCount] = useState<number>(2);
   const [prompt, setPrompt] = useState<string>(
@@ -251,8 +230,9 @@ export const ImageGenerator: React.FC = () => {
 
   const totalCost = calculateBatchCost({
     modelType,
-    resolution,
+    resolution: clampResolutionForVersion(resolution, nbVersion),
     gptMode,
+    nanoBananaVersion: nbVersion,
     numberOfImages: imageCount,
   });
 
@@ -318,7 +298,7 @@ export const ImageGenerator: React.FC = () => {
       numberOfImages: imageCount,
       imageModel: 'GEM_PIX_2',
       sourceImage: uploadedImage,
-      referenceImages: modelType === 'image' && resolution === 'Standard' ? [] : refImages,
+      referenceImages: refImages,
       styleLabel: optionValues.style,
     });
   };
@@ -592,60 +572,42 @@ export const ImageGenerator: React.FC = () => {
               4. Cấu hình đầu ra
             </h3>
 
-            {/* Reference Images (max 5, locked on Standard) */}
+            {/* Reference Images (max 5) */}
             <div>
               <label className="text-[11px] font-semibold text-[#556074] dark:text-[#94A0B4] block mb-2">
                 {t('referenceImages')}
               </label>
 
-              {modelType === 'image' && resolution === 'Standard' ? (
-                <button
-                  type="button"
-                  onClick={() => setResolution('1K')}
-                  className="w-full h-20 rounded-xl border border-dashed border-[#C7D0DE] dark:border-[#343F56] bg-[#FFFFFF] dark:bg-[#12161F]/80 hover:border-[#C2AC84] px-4 flex items-center justify-center gap-3 text-left transition-colors cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[24px] text-[#9A7B46] dark:text-[#DFCCA6] shrink-0">
-                    lock
-                  </span>
-                  <div className="text-[11px] leading-snug text-[#556074] dark:text-[#94A0B4]">
-                    <span className="font-bold text-[#1A2230] dark:text-[#E6E8EE] block">
-                      Ảnh tham chiếu đang khóa ở chế độ Standard
-                    </span>
-                    <span>Bấm để nâng lên 1K / 2K / 4K và mở khóa tối đa 5 ảnh</span>
-                  </div>
-                </button>
-              ) : (
-                <div className="grid grid-cols-5 gap-2">
-                  {refImages.map((ref, idx) => (
-                    <div
-                      key={idx}
-                      className="relative aspect-square rounded-xl overflow-hidden border border-[#D8DEE8] dark:border-[#293244] bg-[#12161F]"
+              <div className="grid grid-cols-5 gap-2">
+                {refImages.map((ref, idx) => (
+                  <div
+                    key={idx}
+                    className="relative aspect-square rounded-xl overflow-hidden border border-[#D8DEE8] dark:border-[#293244] bg-[#12161F]"
+                  >
+                    <img src={ref} alt={`Tham chiếu ${idx + 1}`} className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setRefImages((prev) => prev.filter((_, i) => i !== idx))}
+                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/75 text-white hover:text-rose-400 flex items-center justify-center cursor-pointer"
                     >
-                      <img src={ref} alt={`Tham chiếu ${idx + 1}`} className="w-full h-full object-cover" />
-                      <button
-                        type="button"
-                        onClick={() => setRefImages((prev) => prev.filter((_, i) => i !== idx))}
-                        className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/75 text-white hover:text-rose-400 flex items-center justify-center cursor-pointer"
-                      >
-                        <span className="material-symbols-outlined text-[13px]">close</span>
-                      </button>
-                    </div>
-                  ))}
-                  {refImages.length < 5 && (
-                    <label className="aspect-square flex flex-col items-center justify-center border border-dashed border-[#C7D0DE] dark:border-[#343F56] hover:border-[#C2AC84] rounded-xl cursor-pointer bg-[#FFFFFF] dark:bg-[#12161F]/80 text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE] transition-colors">
-                      <span className="material-symbols-outlined text-[18px]">add</span>
-                      <span className="text-[10px] font-semibold mt-0.5">Thêm</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        onChange={handleRefUpload}
-                        className="hidden"
-                      />
-                    </label>
-                  )}
-                </div>
-              )}
+                      <span className="material-symbols-outlined text-[13px]">close</span>
+                    </button>
+                  </div>
+                ))}
+                {refImages.length < 5 && (
+                  <label className="aspect-square flex flex-col items-center justify-center border border-dashed border-[#C7D0DE] dark:border-[#343F56] hover:border-[#C2AC84] rounded-xl cursor-pointer bg-[#FFFFFF] dark:bg-[#12161F]/80 text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE] transition-colors">
+                    <span className="material-symbols-outlined text-[18px]">add</span>
+                    <span className="text-[10px] font-semibold mt-0.5">Thêm</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={handleRefUpload}
+                      className="hidden"
+                    />
+                  </label>
+                )}
+              </div>
             </div>
 
             {/* Aspect Ratio */}
@@ -671,127 +633,15 @@ export const ImageGenerator: React.FC = () => {
               </div>
             </div>
 
-            {/* Model + Resolution Selector */}
-            <div>
-              <label className="text-[11px] font-semibold text-[#556074] dark:text-[#94A0B4] block mb-2">
-                Chọn Model & Độ phân giải
-              </label>
-
-              <div className="rounded-xl p-1 bg-[#ECEEF2] dark:bg-[#12161F] border border-[#D8DEE8] dark:border-[#293244] grid grid-cols-2 gap-1 mb-2.5">
-                <button
-                  type="button"
-                  onClick={() => setModelType('image')}
-                  className={`py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer border ${
-                    modelType === 'image'
-                      ? 'bg-[#FFFFFF] text-[#1A2230] border-[#C2AC84]/70 shadow-2xs dark:bg-[#273044] dark:text-[#DFCCA6] dark:border-[#C2AC84]/40'
-                      : 'border-transparent text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE]'
-                  }`}
-                >
-                  Nano Banana
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setModelType('gpt')}
-                  className={`py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer border ${
-                    modelType === 'gpt'
-                      ? 'bg-[#FFFFFF] text-[#1A2230] border-[#C2AC84]/70 shadow-2xs dark:bg-[#273044] dark:text-[#DFCCA6] dark:border-[#C2AC84]/40'
-                      : 'border-transparent text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE]'
-                  }`}
-                >
-                  GPT Image 2
-                </button>
-              </div>
-
-              {modelType === 'image' ? (
-                <div className="grid grid-cols-2 gap-2.5">
-                  {IMAGE_RESOLUTION_TIERS.map((tier) => {
-                    const isActive = resolution === tier.key;
-                    return (
-                      <button
-                        key={tier.key}
-                        type="button"
-                        onClick={() => setResolution(tier.key)}
-                        className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
-                          isActive
-                            ? 'bg-[#FBF8F1] dark:bg-[#202737] border-[#B89D6C] dark:border-[#C2AC84]/55 shadow-2xs'
-                            : 'bg-[#FFFFFF] dark:bg-[#12161F] border-[#D8DEE8] dark:border-[#293244] hover:border-[#C2AC84]/50'
-                        }`}
-                      >
-                        <div className="w-full">
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span className="text-xs font-bold text-[#1A2230] dark:text-[#E6E8EE]">
-                              {tier.name}
-                            </span>
-                            <span
-                              className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                                isActive
-                                  ? 'bg-[#ECE4D3] text-[#6E552C] dark:bg-[#313B52] dark:text-[#DFCCA6]'
-                                  : 'bg-[#ECEEF2] dark:bg-[#1D2332] text-[#556074] dark:text-[#94A0B4]'
-                              }`}
-                            >
-                              {tier.badge}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-[#556074] dark:text-[#94A0B4] mt-1 line-clamp-1">
-                            {tier.desc}
-                          </p>
-                        </div>
-                        <div className="inline-flex items-center gap-1 self-start px-2 py-0.5 rounded-full bg-[#F4F5F7] dark:bg-[#181D29] border border-[#E5E9F0] dark:border-[#293244] text-[11px] font-bold text-[#7E6439] dark:text-[#DFCCA6] tabular-nums">
-                          <span className="material-symbols-outlined text-[13px] text-[#9A7B46] dark:text-[#DFCCA6]">
-                            monetization_on
-                          </span>
-                          <span>{tier.cost}</span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="grid grid-cols-2 gap-2.5">
-                  {GPT_MODE_TIERS.map((tier) => {
-                    const isActive = gptMode === tier.key;
-                    return (
-                      <button
-                        key={tier.key}
-                        type="button"
-                        onClick={() => setGptMode(tier.key)}
-                        className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
-                          isActive
-                            ? 'bg-[#FBF8F1] dark:bg-[#202737] border-[#B89D6C] dark:border-[#C2AC84]/55 shadow-2xs'
-                            : 'bg-[#FFFFFF] dark:bg-[#12161F] border-[#D8DEE8] dark:border-[#293244] hover:border-[#C2AC84]/50'
-                        }`}
-                      >
-                        <div className="w-full">
-                          <div className="flex items-center justify-between gap-1.5">
-                            <span className="text-xs font-bold text-[#1A2230] dark:text-[#E6E8EE]">
-                              {tier.name}
-                            </span>
-                            <span
-                              className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                                isActive
-                                  ? 'bg-[#ECE4D3] text-[#6E552C] dark:bg-[#313B52] dark:text-[#DFCCA6]'
-                                  : 'bg-[#ECEEF2] dark:bg-[#1D2332] text-[#556074] dark:text-[#94A0B4]'
-                              }`}
-                            >
-                              {tier.badge}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-[#556074] dark:text-[#94A0B4] mt-1 line-clamp-1">
-                            {tier.desc}
-                          </p>
-                        </div>
-                        <div className="inline-flex items-center gap-1 self-start px-2 py-0.5 rounded-full bg-[#F4F5F7] dark:bg-[#181D29] border border-[#E5E9F0] dark:border-[#293244] text-[11px] font-bold text-[#7E6439] dark:text-[#DFCCA6] tabular-nums">
-                          <span className="material-symbols-outlined text-[13px] text-[#9A7B46] dark:text-[#DFCCA6]">
-                            monetization_on
-                          </span>
-                          <span>{tier.cost}</span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            {/* Model + Resolution Selector (Nano Banana 2 / Nano Banana 3 / GPT 2) */}
+            <NanoModelPicker
+              modelType={modelType}
+              onModelTypeChange={setModelType}
+              resolution={resolution}
+              onResolutionChange={setResolution}
+              gptMode={gptMode}
+              onGptModeChange={setGptMode}
+            />
 
             {/* Image Count */}
             <div>
@@ -1213,7 +1063,7 @@ export const ImageGenerator: React.FC = () => {
             </div>
             <ol className="space-y-3 text-xs text-[#556074] dark:text-[#94A0B4] list-decimal list-inside">
               <li>Tải ảnh phác thảo SketchUp/Revit/hiện trạng hoặc dùng mô tả trực tiếp.</li>
-              <li>Chọn độ phân giải 1K–4K (Nano Banana) hoặc Low/Medium (GPT Image 2) để mở khóa tối đa 5 ảnh tham chiếu vật liệu.</li>
+              <li>Chọn độ phân giải 1K–8K (Nano Banana 2/3) hoặc Low/Medium (GPT Image 2) để dùng tối đa 5 ảnh tham chiếu vật liệu.</li>
               <li>Hệ thống tự động luân chuyển tài khoản, upscale 2K/4K, lưu lâu dài lên Storage và hoàn xu tự động nếu có ảnh gặp sự cố.</li>
             </ol>
           </div>

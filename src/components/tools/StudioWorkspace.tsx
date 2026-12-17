@@ -5,12 +5,14 @@ import { ImageZoomModal } from '../common/ImageZoomModal';
 import { useImageGeneration } from '../../hooks/useImageGeneration';
 import {
   calculateUnitCost,
+  clampResolutionForVersion,
   getProxyDownloadUrl,
   GptMode,
   ImageResolution,
   isSafeDisplayUrl,
   ModelKind,
 } from '../../services/ai';
+import { NanoModelPicker, useNanoBananaVersion } from '../common/NanoModelPicker';
 import { buildToolPrompt, toolRequiresSource } from '../../services/ai/toolPrompts';
 
 export interface StudioModeCard {
@@ -43,8 +45,7 @@ export interface StudioGuideStep {
   desc: string;
 }
 
-export type StudioModelType = 'nano-banana' | 'gpt-2';
-export type StudioResolutionKey = 'Standard' | '1K' | '2K' | '4K' | 'Cơ bản' | 'Cao cấp';
+export type StudioModelType = ModelKind;
 
 interface OptionSelectorProps {
   label: string;
@@ -133,44 +134,7 @@ export const OptionSelector: React.FC<OptionSelectorProps> = ({
   );
 };
 
-const NANO_BANANA_TIERS: {
-  key: StudioResolutionKey;
-  badge: string;
-  name: string;
-  desc: string;
-  cost: number;
-}[] = [
-  { key: 'Standard', badge: 'Nhanh', name: 'Standard', desc: 'Xem nhanh bố cục và khối', cost: calculateUnitCost({ modelType: 'image', resolution: 'Standard' }) },
-  { key: '1K', badge: 'Chi tiết', name: '1K', desc: 'Cân bằng tốc độ và độ nét', cost: calculateUnitCost({ modelType: 'image', resolution: '1K' }) },
-  { key: '2K', badge: 'Sắc nét', name: '2K', desc: 'Chuẩn trình bày chủ đầu tư', cost: calculateUnitCost({ modelType: 'image', resolution: '2K' }) },
-  { key: '4K', badge: 'Siêu thực', name: '4K', desc: 'Chất lượng studio in ấn', cost: calculateUnitCost({ modelType: 'image', resolution: '4K' }) },
-];
 
-const GPT2_TIERS: {
-  key: StudioResolutionKey;
-  badge: string;
-  name: string;
-  desc: string;
-  cost: number;
-}[] = [
-  { key: 'Cơ bản', badge: 'Nhanh', name: 'Cơ bản', desc: 'Kết xuất ổn định, tiết kiệm xu', cost: calculateUnitCost({ modelType: 'gpt', gptMode: 'low' }) },
-  { key: 'Cao cấp', badge: 'Studio', name: 'Cao cấp', desc: 'Chi tiết vật liệu & ánh sáng sâu', cost: calculateUnitCost({ modelType: 'gpt', gptMode: 'medium' }) },
-];
-
-/** Maps the Studio UI model/tier selection onto the real generation pipeline parameters. */
-function mapStudioModel(
-  aiModel: StudioModelType,
-  resolution: StudioResolutionKey
-): { modelType: ModelKind; resolution: ImageResolution; gptMode: GptMode } {
-  if (aiModel === 'gpt-2') {
-    return { modelType: 'gpt', resolution: '1K', gptMode: resolution === 'Cao cấp' ? 'medium' : 'low' };
-  }
-  const res: ImageResolution =
-    resolution === 'Standard' || resolution === '1K' || resolution === '2K' || resolution === '4K'
-      ? resolution
-      : '2K';
-  return { modelType: 'image', resolution: res, gptMode: 'low' };
-}
 
 const ASPECT_RATIOS = ['1:1', '4:3', '3:4', '16:9', '9:16'];
 
@@ -287,8 +251,9 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
   });
 
   const [aspectRatio, setAspectRatio] = useState('16:9');
-  const [aiModel, setAiModel] = useState<StudioModelType>('nano-banana');
-  const [resolution, setResolution] = useState<StudioResolutionKey>('2K');
+  const [modelType, setModelType] = useState<ModelKind>('image');
+  const [resolution, setResolution] = useState<ImageResolution>('2K');
+  const [gptMode, setGptMode] = useState<GptMode>('low');
   const [imageCount, setImageCount] = useState<number>(2);
   const [prompt, setPrompt] = useState<string>(defaultPrompt);
 
@@ -353,18 +318,15 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
     onUploadedImageChange?.(img);
   };
 
-  const currentTiers = aiModel === 'nano-banana' ? NANO_BANANA_TIERS : GPT2_TIERS;
-  const activeTier = currentTiers.find((tier) => tier.key === resolution) || currentTiers[0];
-  const totalCost = activeTier.cost * imageCount;
-
-  const handleModelSwitch = (nextModel: StudioModelType) => {
-    setAiModel(nextModel);
-    if (nextModel === 'nano-banana') {
-      setResolution('2K');
-    } else {
-      setResolution('Cơ bản');
-    }
-  };
+  const nbVersion = useNanoBananaVersion();
+  const effectiveResolution = clampResolutionForVersion(resolution, nbVersion);
+  const unitCost = calculateUnitCost({
+    modelType,
+    resolution: effectiveResolution,
+    gptMode,
+    nanoBananaVersion: nbVersion,
+  });
+  const totalCost = unitCost * imageCount;
 
   const handleAutoPrompt = () => {
     const fallbackList = Object.values(autoPromptsByMode)[0] || [defaultPrompt];
@@ -425,7 +387,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
     setIsPreparing(true);
     try {
       const maskComposite = uploadedImage && maskProvider ? await maskProvider(uploadedImage) : null;
-      const pipeline = mapStudioModel(aiModel, resolution);
+      const pipeline = { modelType, resolution: effectiveResolution, gptMode };
       const optionList = optionGroups.map((g) => {
         const value = optionValues[g.key] || g.defaultValue;
         const label = g.options.find((o) => o.value === value)?.label || value;
@@ -442,7 +404,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
         hasMask: Boolean(maskComposite),
       });
 
-      const allowRefs = !(pipeline.modelType === 'image' && pipeline.resolution === 'Standard');
+      const allowRefs = true;
       const referenceImages = [
         ...(maskComposite ? [maskComposite] : []),
         ...(allowRefs ? refImages : []),
@@ -795,61 +757,43 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
               Cấu hình đầu ra
             </h3>
 
-            {/* Reference Images (max 5, locked on Standard) */}
+            {/* Reference Images (max 5) */}
             <div>
               <label className="text-[11px] font-semibold text-[#556074] dark:text-[#94A0B4] block mb-2">
                 {t('referenceImages')}
               </label>
 
-              {resolution === 'Standard' ? (
-                <button
-                  type="button"
-                  onClick={() => setResolution('1K')}
-                  className="w-full h-20 rounded-xl border border-dashed border-[#C7D0DE] dark:border-[#343F56] bg-[#FFFFFF] dark:bg-[#12161F]/80 hover:border-[#C2AC84] px-4 flex items-center justify-center gap-3 text-left transition-colors cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[24px] text-[#9A7B46] dark:text-[#DFCCA6] shrink-0">
-                    lock
-                  </span>
-                  <div className="text-[11px] leading-snug text-[#556074] dark:text-[#94A0B4]">
-                    <span className="font-bold text-[#1A2230] dark:text-[#E6E8EE] block">
-                      Ảnh tham chiếu đang khóa ở chế độ Standard
-                    </span>
-                    <span>Bấm để nâng lên 1K / 2K / 4K và mở khóa tối đa 5 ảnh</span>
-                  </div>
-                </button>
-              ) : (
-                <div className="grid grid-cols-5 gap-2">
-                  {refImages.map((ref, idx) => (
-                    <div
-                      key={idx}
-                      className="relative aspect-square rounded-xl overflow-hidden border border-[#D8DEE8] dark:border-[#293244] bg-[#12161F] group"
+              <div className="grid grid-cols-5 gap-2">
+                {refImages.map((ref, idx) => (
+                  <div
+                    key={idx}
+                    className="relative aspect-square rounded-xl overflow-hidden border border-[#D8DEE8] dark:border-[#293244] bg-[#12161F] group"
+                  >
+                    <img src={ref} alt={`Tham chiếu ${idx + 1}`} className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setRefImages((prev) => prev.filter((_, i) => i !== idx))}
+                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/75 text-white hover:text-rose-400 flex items-center justify-center cursor-pointer"
                     >
-                      <img src={ref} alt={`Tham chiếu ${idx + 1}`} className="w-full h-full object-cover" />
-                      <button
-                        type="button"
-                        onClick={() => setRefImages((prev) => prev.filter((_, i) => i !== idx))}
-                        className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/75 text-white hover:text-rose-400 flex items-center justify-center cursor-pointer"
-                      >
-                        <span className="material-symbols-outlined text-[13px]">close</span>
-                      </button>
-                    </div>
-                  ))}
+                      <span className="material-symbols-outlined text-[13px]">close</span>
+                    </button>
+                  </div>
+                ))}
 
-                  {refImages.length < 5 && (
-                    <label className="aspect-square flex flex-col items-center justify-center border border-dashed border-[#C7D0DE] dark:border-[#343F56] hover:border-[#C2AC84] rounded-xl cursor-pointer bg-[#FFFFFF] dark:bg-[#12161F]/80 text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE] transition-colors">
-                      <span className="material-symbols-outlined text-[18px]">add</span>
-                      <span className="text-[10px] font-semibold mt-0.5">Thêm</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        onChange={handleRefUpload}
-                        className="hidden"
-                      />
-                    </label>
-                  )}
-                </div>
-              )}
+                {refImages.length < 5 && (
+                  <label className="aspect-square flex flex-col items-center justify-center border border-dashed border-[#C7D0DE] dark:border-[#343F56] hover:border-[#C2AC84] rounded-xl cursor-pointer bg-[#FFFFFF] dark:bg-[#12161F]/80 text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE] transition-colors">
+                    <span className="material-symbols-outlined text-[18px]">add</span>
+                    <span className="text-[10px] font-semibold mt-0.5">Thêm</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={handleRefUpload}
+                      className="hidden"
+                    />
+                  </label>
+                )}
+              </div>
             </div>
 
             {/* AspectRatioSelector */}
@@ -878,82 +822,15 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
               </div>
             </div>
 
-            {/* ModelSelector + ResolutionSelector */}
-            <div>
-              <label className="text-[11px] font-semibold text-[#556074] dark:text-[#94A0B4] block mb-2">
-                Chọn Model & Độ phân giải
-              </label>
-
-              <div className="rounded-xl p-1 bg-[#ECEEF2] dark:bg-[#12161F] border border-[#D8DEE8] dark:border-[#293244] grid grid-cols-2 gap-1 mb-2.5">
-                <button
-                  type="button"
-                  onClick={() => handleModelSwitch('nano-banana')}
-                  className={`py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer border ${
-                    aiModel === 'nano-banana'
-                      ? 'bg-[#FFFFFF] text-[#1A2230] border-[#C2AC84]/70 shadow-2xs dark:bg-[#273044] dark:text-[#DFCCA6] dark:border-[#C2AC84]/40'
-                      : 'border-transparent text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE]'
-                  }`}
-                >
-                  Nano Banana
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleModelSwitch('gpt-2')}
-                  className={`py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer border ${
-                    aiModel === 'gpt-2'
-                      ? 'bg-[#FFFFFF] text-[#1A2230] border-[#C2AC84]/70 shadow-2xs dark:bg-[#273044] dark:text-[#DFCCA6] dark:border-[#C2AC84]/40'
-                      : 'border-transparent text-[#556074] dark:text-[#94A0B4] hover:text-[#1A2230] dark:hover:text-[#E6E8EE]'
-                  }`}
-                >
-                  GPT 2
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                {currentTiers.map((tier) => {
-                  const isActive = resolution === tier.key;
-                  return (
-                    <button
-                      key={tier.key}
-                      type="button"
-                      onClick={() => setResolution(tier.key)}
-                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
-                        isActive
-                          ? 'bg-[#FBF8F1] dark:bg-[#202737] border-[#B89D6C] dark:border-[#C2AC84]/55 shadow-2xs'
-                          : 'bg-[#FFFFFF] dark:bg-[#12161F] border-[#D8DEE8] dark:border-[#293244] hover:border-[#C2AC84]/50'
-                      }`}
-                    >
-                      <div className="w-full">
-                        <div className="flex items-center justify-between gap-1.5">
-                          <span className="text-xs font-bold text-[#1A2230] dark:text-[#E6E8EE]">
-                            {tier.name}
-                          </span>
-                          <span
-                            className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                              isActive
-                                ? 'bg-[#ECE4D3] text-[#6E552C] dark:bg-[#313B52] dark:text-[#DFCCA6]'
-                                : 'bg-[#ECEEF2] dark:bg-[#1D2332] text-[#556074] dark:text-[#94A0B4]'
-                            }`}
-                          >
-                            {tier.badge}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-[#556074] dark:text-[#94A0B4] mt-1 line-clamp-1">
-                          {tier.desc}
-                        </p>
-                      </div>
-
-                      <div className="inline-flex items-center gap-1 self-start px-2 py-0.5 rounded-full bg-[#F4F5F7] dark:bg-[#181D29] border border-[#E5E9F0] dark:border-[#293244] text-[11px] font-bold text-[#7E6439] dark:text-[#DFCCA6] tabular-nums">
-                        <span className="material-symbols-outlined text-[13px] text-[#9A7B46] dark:text-[#DFCCA6]">
-                          monetization_on
-                        </span>
-                        <span>{tier.cost}</span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            {/* Model + Resolution Selector (Nano Banana 2 / Nano Banana 3 / GPT 2) */}
+            <NanoModelPicker
+              modelType={modelType}
+              onModelTypeChange={setModelType}
+              resolution={resolution}
+              onResolutionChange={setResolution}
+              gptMode={gptMode}
+              onGptModeChange={setGptMode}
+            />
 
             {/* Image Count */}
             <div>

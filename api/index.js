@@ -96,24 +96,23 @@ const DEFAULT_ALLOWED_HOST_SUFFIXES = [
   '.unsplash.com',
 ];
 
+// Chia riêng cấu hình provider cho Nano Banana 2 (nano2_*) và Nano Banana 3 (nano3_*) — giống Opzen:
+//  - nano2_1k / nano2_2k / nano2_4k : PlenxAPI tạo 1K (BELUGA), 2K/4K upscale thêm.
+//  - nano3_1k / nano3_2k / nano3_4k / nano3_8k : PlenxAPI tạo 1K/2K (BELUGA_THINKING_MED), 4K/8K upscale thêm.
+//  - image : fallback chung nếu không khớp key cụ thể.
 const PROVIDER_BALANCING = {
+  nano2_1k: { hhtech: 0, plenxapi: 100, nanopics: 0, plenxai: 0, tramsangtao: 0 },
+  nano2_2k: { hhtech: 0, plenxapi: 100, nanopics: 0, plenxai: 0, tramsangtao: 0 },
+  nano2_4k: { hhtech: 0, plenxapi: 100, nanopics: 0, plenxai: 0, tramsangtao: 0 },
+
+  nano3_1k: { hhtech: 0, plenxapi: 100, nanopics: 0, plenxai: 0, tramsangtao: 0 },
+  nano3_2k: { hhtech: 0, plenxapi: 100, nanopics: 0, plenxai: 0, tramsangtao: 0 },
+  nano3_4k: { hhtech: 0, plenxapi: 100, nanopics: 0, plenxai: 0, tramsangtao: 0 },
+  nano3_8k: { hhtech: 0, plenxapi: 100, nanopics: 0, plenxai: 0, tramsangtao: 0 },
+
   image: {
     plenxapi: 100,
     nanopics: 0,
-    hhtech: 0,
-    plenxai: 0,
-    tramsangtao: 0,
-  },
-  image_2k: {
-    nanopics: 100,
-    plenxapi: 0,
-    hhtech: 0,
-    plenxai: 0,
-    tramsangtao: 0,
-  },
-  image_4k: {
-    nanopics: 100,
-    plenxapi: 0,
     hhtech: 0,
     plenxai: 0,
     tramsangtao: 0,
@@ -1016,6 +1015,9 @@ async function uploadBase64ToTempCdn(
 // 6. COST CALCULATION, PROVIDER BALANCING, FAILOVER & CRON
 // ============================================================================
 
+// Bảng giá khớp 100% với src/services/ai/imagePricing.ts (và Opzen calculateFlowCost)
+//  - Nano Banana 2: 1K = 10, 2K = 20, 4K = 30 (8K bị hạ về 4K)
+//  - Nano Banana 3: 1K = 10, 2K = 20, 4K = 40, 8K = 80
 function calculateFlowCost(body = {}) {
   const count = Math.max(1, Math.min(8, Number(body.numberOfImages || 1)));
   const modelType = String(body.modelType || 'image').toLowerCase();
@@ -1026,12 +1028,27 @@ function calculateFlowCost(body = {}) {
     return unitCost * count;
   }
 
-  const res = String(body.resolution || '1K').toUpperCase();
+  const res = String(
+    body.costResolution || body.resolution || body.imageResolution || body.targetResolution || '1K'
+  ).toUpperCase();
+  const isNb2 = isNanoBanana2Request(body.nanoBananaVersion, body.imageModelName || body.imageModel);
+
   let unitCost = 10;
-  if (res === 'STANDARD' || res === 'STD') unitCost = 5;
-  else if (res === '1K') unitCost = 10;
-  else if (res === '2K') unitCost = 20;
-  else if (res === '4K') unitCost = 30;
+  if (isNb2) {
+    if (res.includes('4K') || res.includes('8K')) unitCost = 30;
+    else if (res.includes('2K')) unitCost = 20;
+    else unitCost = 10;
+  } else if (res.includes('8K')) {
+    unitCost = 80;
+  } else if (res.includes('4K')) {
+    unitCost = 40;
+  } else if (res.includes('2K')) {
+    unitCost = 20;
+  } else if (res.includes('1K')) {
+    unitCost = 10;
+  } else if (res === 'STANDARD' || res === 'STD') {
+    unitCost = 5;
+  }
 
   return unitCost * count;
 }
@@ -1049,9 +1066,23 @@ function pickWeighted(weightsObj) {
   return entries[entries.length - 1][0];
 }
 
-async function selectProvider(type, env, resolution = '1K') {
+// resolveImageProviderType: (resolution, nanoBananaVersion) => key routing cụ thể
+// VD: ('2K','nb2') => 'nano2_2k', ('4K','nb3') => 'nano3_4k', ('8K','nb3') => 'nano3_8k'
+function resolveImageProviderType(resolution, nanoBananaVersion = 'nb3') {
+  const isNb2 = String(nanoBananaVersion || '').toLowerCase().trim() === 'nb2';
+  const prefix = isNb2 ? 'nano2' : 'nano3';
+  if (!resolution) return `${prefix}_1k`;
+  const r = String(resolution).toLowerCase().trim();
+  if (r.includes('8k')) return isNb2 ? 'nano2_4k' : 'nano3_8k';
+  if (r.includes('4k')) return `${prefix}_4k`;
+  if (r.includes('2k')) return `${prefix}_2k`;
+  if (r.includes('1k')) return `${prefix}_1k`;
+  if (r === 'standard' || r === 'sd' || r === 'default') return `${prefix}_1k`;
+  return 'image';
+}
+
+async function selectProvider(type, env, resolution = '1K', nanoBananaVersion = null) {
   const normalizedType = String(type || 'image').toLowerCase();
-  const normalizedRes = String(resolution || '1K').toUpperCase();
 
   const isGpt =
     normalizedType === 'gpt' ||
@@ -1063,18 +1094,22 @@ async function selectProvider(type, env, resolution = '1K') {
     return 'plenxai';
   }
 
+  const isNb2 = String(nanoBananaVersion || '').toLowerCase().trim() === 'nb2';
+  const familyKey = isGpt ? null : isNb2 ? 'nano2' : 'nano3';
+
   let bucket = 'image';
   if (isGpt) {
     bucket = 'gpt_image';
-  } else if (normalizedRes === '4K') {
-    bucket = 'image_4k';
-  } else if (normalizedRes === '2K') {
-    bucket = 'image_2k';
+  } else {
+    const resType = resolveImageProviderType(resolution, nanoBananaVersion || 'nb3');
+    if (PROVIDER_BALANCING[resType]) bucket = resType;
   }
 
+  // Override KV: effectiveType (nano3_4k) -> family (nano3) -> image/all
   const kvOverride = await getProviderBalancingOverride(env);
   if (kvOverride && typeof kvOverride === 'object') {
-    const overrideWeights = kvOverride[bucket] || kvOverride.all || null;
+    const overrideWeights =
+      kvOverride[bucket] || (familyKey && kvOverride[familyKey]) || kvOverride.image || kvOverride.all || null;
     const pickedOverride = pickWeighted(overrideWeights);
     if (pickedOverride) return pickedOverride;
   }
@@ -1182,8 +1217,8 @@ async function runQueueHealthCron(env) {
   if (processingCount > 50) {
     const backupOverride = {
       image: { plenxai: 100, plenxapi: 0, nanopics: 0 },
-      image_2k: { plenxai: 100, nanopics: 0, plenxapi: 0 },
-      image_4k: { plenxai: 100, nanopics: 0, plenxapi: 0 },
+      nano2: { plenxai: 100, plenxapi: 0, nanopics: 0 },
+      nano3: { plenxai: 100, plenxapi: 0, nanopics: 0 },
       gpt_image: { hhtech: 100, plenxai: 0, openai: 0 },
       _meta: {
         autoFailover: true,
@@ -1206,6 +1241,40 @@ async function runQueueHealthCron(env) {
 // ============================================================================
 // 7. UPSTREAM PROVIDER 1 — PLENXAPI (Flow Gateway)
 // ============================================================================
+
+// --- NANO BANANA 2 / 3 (giống Opzen) ---
+// NB2: imageModel "BELUGA" tạo 1K (không truyền thinkingLevel/imageResolution); 2K & 4K upscale sau.
+// NB3: imageModel "BELUGA_THINKING_MED" + thinkingLevel; 1K/2K tạo thẳng,
+//      4K = tạo 1k rồi upscale; 8K = tạo 2k rồi upscale (8K chỉ upscale được từ ảnh 2k).
+const NANO_BANANA_2_PLENXAPI_MODEL = 'BELUGA';
+const NANO_BANANA_3_PLENXAPI_MODEL = 'BELUGA_THINKING_MED';
+const NANO_BANANA_3_THINKING_LEVEL = 'medium';
+const PLENXAI_NB2_IMAGE_MODEL = 'nano-banana-2';
+const PLENXAI_NB3_IMAGE_MODEL = 'nano-banana-3';
+
+function isNanoBanana2Request(nanoBananaVersion, modelName) {
+  if (String(nanoBananaVersion || '').toLowerCase().trim() === 'nb2') return true;
+  return String(modelName || '').trim().toUpperCase() === NANO_BANANA_2_PLENXAPI_MODEL;
+}
+
+function normalizeNanoThinkingLevel(level) {
+  const l = String(level || '').toLowerCase().trim();
+  if (l === 'low' || l === 'basic') return 'low';
+  if (l === 'high') return 'high';
+  if (l === 'medium' || l === 'med') return 'medium';
+  return NANO_BANANA_3_THINKING_LEVEL;
+}
+
+function getNanoBanana3GenerateOptions(resolution, thinkingLevel) {
+  const r = String(resolution || '').toLowerCase();
+  const nb3 = {
+    imageModel: NANO_BANANA_3_PLENXAPI_MODEL,
+    thinkingLevel: normalizeNanoThinkingLevel(thinkingLevel),
+  };
+  if (r.includes('2k') || r.includes('8k')) return { ...nb3, imageResolution: '2k' };
+  if (r.includes('1k') || r.includes('4k')) return { ...nb3, imageResolution: '1k' };
+  return null;
+}
 
 function mapPlenxApiModel(imageModel = '') {
   const upper = String(imageModel || '').toUpperCase();
@@ -1280,15 +1349,23 @@ async function plenxApiFlowGenerate(env, account, params) {
     params.userId
   );
 
+  const isNb2 = isNanoBanana2Request(params.nanoBananaVersion, params.imageModel);
+
   const payload = {
     projectId,
     accessToken,
     promptText: params.prompt,
-    imageModel: mapPlenxApiModel(params.imageModel),
+    imageModel: isNb2 ? NANO_BANANA_2_PLENXAPI_MODEL : mapPlenxApiModel(params.imageModel),
     aspectRatio: mapPlenxApiAspectRatio(params.aspectRatio),
     ...(params.seed !== undefined && params.seed !== null ? { seed: Number(params.seed) } : {}),
     ...(referenceImages ? { referenceImages } : {}),
   };
+
+  // NB2 giữ payload 1K mặc định; NB3 ghi đè model BELUGA_THINKING_MED + thinkingLevel + imageResolution
+  if (!isNb2) {
+    const nb3Options = getNanoBanana3GenerateOptions(params.resolution, params.thinkingLevel);
+    if (nb3Options) Object.assign(payload, nb3Options);
+  }
 
   const res = await fetch(`${PLENXAPI_BASE}/images/generate`, {
     method: 'POST',
@@ -1351,9 +1428,12 @@ async function plenxApiFlowUpscale(env, account, params) {
     throw err;
   }
 
-  const targetRes = String(params.targetResolution || '2K').toUpperCase().includes('4K')
-    ? 'UPSAMPLE_IMAGE_RESOLUTION_4K'
-    : 'UPSAMPLE_IMAGE_RESOLUTION_2K';
+  const upperTarget = String(params.targetResolution || '2K').toUpperCase();
+  const targetRes = upperTarget.includes('8K')
+    ? 'UPSAMPLE_IMAGE_RESOLUTION_8K'
+    : upperTarget.includes('4K')
+      ? 'UPSAMPLE_IMAGE_RESOLUTION_4K'
+      : 'UPSAMPLE_IMAGE_RESOLUTION_2K';
 
   const payload = {
     projectId: params.projectId || account?.project_id || '',
@@ -1517,11 +1597,21 @@ async function triggerFlowMediaCreate(env, account, params) {
 
   const imageUrls = await uploadReferenceImagesToUrls(env, params.referenceImages, params.userId);
 
+  const isNb2Nano = isNanoBanana2Request(params.nanoBananaVersion, params.imageModel);
+  const nanoRatioMap = {
+    '4:3': 'IMAGE_ASPECT_RATIO_LANDSCAPE_FOUR_THREE',
+    '3:4': 'IMAGE_ASPECT_RATIO_PORTRAIT_THREE_FOUR',
+    '1:1': 'IMAGE_ASPECT_RATIO_SQUARE',
+    '16:9': 'IMAGE_ASPECT_RATIO_LANDSCAPE',
+    '9:16': 'IMAGE_ASPECT_RATIO_PORTRAIT',
+  };
+  const nanoRatio = nanoRatioMap[params.aspectRatio] || params.aspectRatio || 'IMAGE_ASPECT_RATIO_LANDSCAPE';
+
   const payload = {
     accessToken: account?.access_token || '',
     promptText: params.prompt,
-    ratio: params.aspectRatio || '16:9',
-    imageModel: params.imageModel || 'GEM_PIX_2',
+    ratio: nanoRatio,
+    imageModel: isNb2Nano ? NANO_BANANA_2_PLENXAPI_MODEL : mapPlenxApiModel(params.imageModel),
     imageUrls,
   };
 
@@ -1567,9 +1657,12 @@ async function triggerFlowMediaUpscale(env, account, params) {
     throw err;
   }
 
-  const targetResolution = String(params.targetResolution || '2K').toUpperCase().includes('4K')
-    ? 'RESOLUTION_4K'
-    : 'RESOLUTION_2K';
+  const upperNanoTarget = String(params.targetResolution || '2K').toUpperCase();
+  const targetResolution = upperNanoTarget.includes('8K')
+    ? 'RESOLUTION_8K'
+    : upperNanoTarget.includes('4K')
+      ? 'RESOLUTION_4K'
+      : 'RESOLUTION_2K';
 
   const payload = {
     accessToken: account?.access_token || '',
@@ -1719,7 +1812,8 @@ function resolveHhTechModel(params) {
     return 'gpt-image-2';
   }
   const res = String(params.resolution || '2K').toUpperCase();
-  if (res === '4K') return 'gemini-3-pro-image-4k';
+  if (res.includes('8K')) return 'gemini-3-pro-image-8k';
+  if (res.includes('4K')) return 'gemini-3-pro-image-4k';
   return 'gemini-3-pro-image-2k';
 }
 
@@ -1950,8 +2044,9 @@ async function openaiDirectGenerate(env, params) {
 
 function mapTstResolution(resolution = '1K') {
   const upper = String(resolution || '1K').toUpperCase();
-  if (upper === '4K') return '4k';
-  if (upper === '2K') return '2k';
+  if (upper.includes('8K')) return '8k';
+  if (upper.includes('4K')) return '4k';
+  if (upper.includes('2K')) return '2k';
   return '1k';
 }
 
@@ -2126,15 +2221,32 @@ async function plenxAiGenerateImage(env, params) {
 
   const modelType = String(params.modelType || 'image').toLowerCase();
   const isGpt = modelType === 'gpt' || modelType === 'gpt-2' || modelType === 'gpt_image';
-  const model = isGpt ? 'gpt-image-2' : 'nano-banana-pro';
+  const isNb2Plenx = isNanoBanana2Request(params.nanoBananaVersion, params.imageModel);
+  const model = isGpt
+    ? 'gpt-image-2'
+    : isNb2Plenx
+      ? PLENXAI_NB2_IMAGE_MODEL
+      : PLENXAI_NB3_IMAGE_MODEL;
   const referencesUrls = await uploadReferenceImagesToUrls(
     env,
     params.referenceImages,
     params.userId
   );
 
+  // GPT: low/medium; Nano Banana 2: 1k/2k/4k; Nano Banana 3: 1k/2k/4k/8k
   const rawRes = String(params.resolution || '1K').toLowerCase();
-  const normalizedResolution = rawRes === '4k' ? '4k' : rawRes === '2k' ? '2k' : '1k';
+  let normalizedResolution;
+  if (isGpt) {
+    normalizedResolution = String(params.gptMode || 'low').toLowerCase() === 'medium' ? 'medium' : 'low';
+  } else if (rawRes.includes('8k')) {
+    normalizedResolution = isNb2Plenx ? '4k' : '8k';
+  } else if (rawRes.includes('4k')) {
+    normalizedResolution = '4k';
+  } else if (rawRes.includes('2k')) {
+    normalizedResolution = '2k';
+  } else {
+    normalizedResolution = '1k';
+  }
 
   const payload = {
     prompt: params.prompt,
@@ -2380,8 +2492,14 @@ async function handleFlowCreate(request, env, user, body) {
 
   const modelType = String(body.modelType || 'image').toLowerCase();
   const resolution = String(body.resolution || '1K').toUpperCase();
+  const nanoBananaVersion =
+    modelType === 'gpt' || modelType === 'gpt-2' || modelType === 'gpt_image'
+      ? null
+      : isNanoBanana2Request(body.nanoBananaVersion, body.imageModel)
+        ? 'nb2'
+        : 'nb3';
   const selectedProvider =
-    body.forceProvider || (await selectProvider(modelType, env, resolution));
+    body.forceProvider || (await selectProvider(modelType, env, resolution, nanoBananaVersion));
   let activeProvider = selectedProvider;
   let fallbackReason = null;
 
@@ -2392,7 +2510,9 @@ async function handleFlowCreate(request, env, user, body) {
     resolution,
     gptMode: body.gptMode || body.quality || 'low',
     aspectRatio: body.aspectRatio || '16:9',
-    imageModel: body.imageModel || 'GEM_PIX_2',
+    imageModel: nanoBananaVersion === 'nb2' ? NANO_BANANA_2_PLENXAPI_MODEL : body.imageModel || 'GEM_PIX_2',
+    nanoBananaVersion,
+    thinkingLevel: nanoBananaVersion === 'nb2' ? null : body.thinkingLevel || null,
     seed: body.seed,
     referenceImages: Array.isArray(body.referenceImages) ? body.referenceImages : [],
     projectId: body.projectId || null,
@@ -2521,6 +2641,8 @@ async function handleFlowCreate(request, env, user, body) {
       usageLogId,
       jobId: body.jobId || null,
       provider: finalProvider,
+      nanoBananaVersion,
+      resolution,
       accountId: providerResult.accountId || null,
       projectId: providerResult.projectId || null,
       responseProjectId: providerResult.responseProjectId || providerResult.projectId || null,
@@ -2550,6 +2672,8 @@ async function handleFlowCreate(request, env, user, body) {
     responseProjectId: providerResult.responseProjectId || null,
     usageLogId,
     cost,
+    nanoBananaVersion,
+    resolution,
   };
 
   if (idempotencyKey) {
@@ -2691,7 +2815,16 @@ async function handleFlowUpscale(request, env, user, body) {
   const provider = String(body.provider || 'plenxapi').toLowerCase();
   const jobId = body.jobId || null;
   let usageLogId = body.usageLogId || null;
-  const upscaleCost = Number(body.cost || (targetResolution.includes('4K') ? 30 : 20));
+  const upscaleCost = Number(
+    body.cost ||
+      calculateFlowCost({
+        modelType: 'image',
+        nanoBananaVersion: body.nanoBananaVersion,
+        imageModelName: body.imageModelName,
+        resolution: targetResolution,
+        numberOfImages: 1,
+      })
+  );
 
   if (body.skipDeduction === true) {
     let authorized = await verifyAuthUsage(env, usageLogId, user.id, upscaleCost);

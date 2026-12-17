@@ -4,39 +4,32 @@
 
 import { getSupabaseClient } from '../../lib/supabase';
 import { fetchJson } from './apiClient';
+import { getNanoBananaCost, getNanoBananaVersion, NanoBananaVersion } from './imagePricing';
 import { uploadToSupabase } from './storageService';
 
 export type ModelKind = 'image' | 'gpt';
-export type ImageResolution = 'Standard' | '1K' | '2K' | '4K';
+export type ImageResolution = '1K' | '2K' | '4K' | '8K';
 export type GptMode = 'low' | 'medium';
 
 export interface CostParams {
   modelType: ModelKind;
   resolution?: ImageResolution;
   gptMode?: GptMode;
+  nanoBananaVersion?: NanoBananaVersion;
   numberOfImages?: number;
 }
 
 /**
- * Exact pricing formula synchronized with backend `calculateFlowCost`:
+ * Exact pricing formula synchronized with backend `calculateFlowCost` (và Opzen):
  * - GPT: low = 15, medium = 40
- * - Image: Standard = 5, 1K = 10, 2K = 20, 4K = 30
+ * - Nano Banana 2: 1K = 10, 2K = 20, 4K = 30
+ * - Nano Banana 3: 1K = 10, 2K = 20, 4K = 40, 8K = 80
  */
 export function calculateUnitCost(params: Omit<CostParams, 'numberOfImages'>): number {
   if (params.modelType === 'gpt') {
     return params.gptMode === 'medium' ? 40 : 15;
   }
-  switch (params.resolution) {
-    case 'Standard':
-      return 5;
-    case '2K':
-      return 20;
-    case '4K':
-      return 30;
-    case '1K':
-    default:
-      return 10;
-  }
+  return getNanoBananaCost(params.resolution, params.nanoBananaVersion || getNanoBananaVersion());
 }
 
 export function calculateBatchCost(params: CostParams): number {
@@ -57,6 +50,7 @@ export async function deductCreditsForJob(params: {
   modelType: ModelKind;
   resolution?: ImageResolution;
   gptMode?: GptMode;
+  nanoBananaVersion?: NanoBananaVersion;
 }): Promise<DeductResult> {
   const res = await fetchJson<{
     success: boolean;
@@ -73,6 +67,7 @@ export async function deductCreditsForJob(params: {
       modelType: params.modelType,
       resolution: params.resolution,
       gptMode: params.gptMode,
+      nanoBananaVersion: params.modelType === 'gpt' ? undefined : params.nanoBananaVersion,
       numberOfImages: 1,
     },
   });
