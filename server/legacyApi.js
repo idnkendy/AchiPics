@@ -1606,8 +1606,8 @@ app.patch('/api/jobs/:id', async (req, res) => {
 
 const PRICING_PLANS = {
   starter: { id: 'starter', name: 'Gói Starter', price: 299000, credits: 3000, planLabel: 'Starter', durationDays: 30 },
-  pro: { id: 'pro', name: 'Gói Pro Studio', price: 599000, credits: 7000, planLabel: 'Pro', durationDays: 30 },
-  ultra: { id: 'ultra', name: 'Gói Ultra Enterprise', price: 1999000, credits: 25000, planLabel: 'Ultra', durationDays: 30 },
+  pro: { id: 'pro', name: 'Gói Pro Studio', price: 599000, credits: 7000, planLabel: 'Pro', durationDays: 90 },
+  ultra: { id: 'ultra', name: 'Gói Ultra Enterprise', price: 1999000, credits: 25000, planLabel: 'Ultra', durationDays: 180 },
 };
 
 app.get('/api/plans', async (req, res) => {
@@ -1760,7 +1760,7 @@ const completePaymentOrder = async (req, order, sourceLabel = 'webhook', authUse
   const supabase = getSupabaseForRequest(req, true);
   const now = new Date();
   const plan = PRICING_PLANS[order.plan_id] || PRICING_PLANS.pro;
-  const creditsToAdd = Number(order.credits) || plan.credits;
+  const creditsToAdd = plan ? plan.credits : (Number(order.credits) || 0);
   const subEndDate = new Date(now.getTime() + (plan.durationDays || 30) * 86400 * 1000);
   const formattedExpiry = subEndDate.toLocaleDateString('vi-VN');
   const targetUserId = order.user_id || authUser?.id || 'user-opzen-01';
@@ -2051,7 +2051,8 @@ const handlePaymentWebhook = async (req, res) => {
     });
   }
 
-  const expectedAmount = Number(order.amount);
+  const plan = PRICING_PLANS[order.plan_id] || null;
+  const expectedAmount = Math.max(Number(order.amount) || 0, plan?.price || 0);
   if (!parsed.amount || parsed.amount < expectedAmount) {
     return res.json({
       ok: true,

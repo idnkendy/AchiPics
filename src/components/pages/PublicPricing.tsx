@@ -171,10 +171,23 @@ export const PublicPricing: React.FC = () => {
                   )}
 
                   <div>
-                    <div className="flex items-center justify-between">
-                      <h3 className={`text-xl font-bold ${isLight ? 'text-[#0E1726]' : 'text-[#F1ECE2]'}`}>
-                        {plan.name}
-                      </h3>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <h3 className={`text-xl font-bold ${isLight ? 'text-[#0E1726]' : 'text-[#F1ECE2]'}`}>
+                          {plan.name}
+                        </h3>
+                        {isCurrent && (
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                              isLight
+                                ? 'bg-[#FAF7F0] text-[#7A6232] border-[#8E733D]/40'
+                                : 'bg-[#0E1726] text-[#D9C9A3] border-[#D9C9A3]/40'
+                            }`}
+                          >
+                            {t('currentPlan')}
+                          </span>
+                        )}
+                      </div>
                       {plan.discountBadge && (
                         <span
                           className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
@@ -245,31 +258,19 @@ export const PublicPricing: React.FC = () => {
                   </div>
 
                   <div>
-                    {isCurrent ? (
-                      <div
-                        className={`w-full py-3.5 rounded-xl text-center text-xs font-bold border ${
-                          isLight
-                            ? 'bg-[#FAF7F0] text-[#7A6232] border-[#8E733D]/40'
-                            : 'bg-[#0E1726] text-[#D9C9A3] border-[#D9C9A3]/40'
-                        }`}
-                      >
-                        {t('currentPlan')}
-                      </div>
-                    ) : (
-                      <button
-                        onClick={() => handleSelectPlan(plan.id)}
-                        className={`w-full py-3.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                          plan.isHot
-                            ? 'bg-[#D9C9A3] hover:bg-[#EDE2C8] text-[#0E1726] shadow-lg shadow-[#D9C9A3]/20 hover:scale-[1.01]'
-                            : isLight
-                              ? 'bg-[#8E733D] hover:bg-[#7A6232] text-[#FFFFFF] shadow-sm'
-                              : 'bg-[#1C2944] hover:bg-[#1C2944] border border-[#24304A] hover:border-[#8E733D] text-[#F1ECE2]'
-                        }`}
-                      >
-                        <span>{t('btnSelectPlan')}</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    <button
+                      onClick={() => handleSelectPlan(plan.id)}
+                      className={`w-full py-3.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                        plan.isHot
+                          ? 'bg-[#D9C9A3] hover:bg-[#EDE2C8] text-[#0E1726] shadow-lg shadow-[#D9C9A3]/20 hover:scale-[1.01]'
+                          : isLight
+                            ? 'bg-[#8E733D] hover:bg-[#7A6232] text-[#FFFFFF] shadow-sm'
+                            : 'bg-[#1C2944] hover:bg-[#1C2944] border border-[#24304A] hover:border-[#8E733D] text-[#F1ECE2]'
+                      }`}
+                    >
+                      <span>{isCurrent ? 'Gia hạn / Nạp thêm' : t('btnSelectPlan')}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
               );

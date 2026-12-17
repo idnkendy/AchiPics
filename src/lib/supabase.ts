@@ -434,45 +434,108 @@ export const apiDeleteHistoryItem = async (id: string) => {
 
 const PAYMENT_PLANS: Record<
   string,
-  { id: string; name: string; price: number; credits: number }
+  { id: string; name: string; price: number; credits: number; durationDays: number }
 > = {
-  starter: { id: 'starter', name: 'Gói Starter', price: 299000, credits: 3000 },
-  pro: { id: 'pro', name: 'Gói Pro Studio', price: 599000, credits: 7000 },
-  ultra: { id: 'ultra', name: 'Gói Ultra Enterprise', price: 1999000, credits: 25000 },
+  starter: { id: 'starter', name: 'Gói Starter', price: 299000, credits: 3000, durationDays: 30 },
+  pro: { id: 'pro', name: 'Gói Pro Studio', price: 599000, credits: 7000, durationDays: 90 },
+  ultra: { id: 'ultra', name: 'Gói Ultra Enterprise', price: 1999000, credits: 25000, durationDays: 180 },
+};
+
+export interface PaymentHistoryRecord {
+  id: string;
+  plan_id: string;
+  plan_name: string;
+  amount: number;
+  amount_formatted: string | null;
+  credits: number;
+  transfer_code: string;
+  status: 'pending' | 'completed' | 'failed' | 'cancelled' | string;
+  created_at: string;
+}
+
+export interface CreditLogRecord {
+  id: string;
+  tool_id: string | null;
+  action: string;
+  cost: number;
+  refunded: boolean;
+  created_at: string;
+}
+
+export const apiFetchPaymentHistory = async (): Promise<PaymentHistoryRecord[]> => {
+  const client = getSupabaseClient();
+  const session = await getCurrentSession();
+  if (!client || !session?.user?.id) return [];
+
+  try {
+    const { data, error } = await client
+      .from('payments')
+      .select('id, plan_id, plan_name, amount, amount_formatted, credits, transfer_code, status, created_at')
+      .eq('user_id', session.user.id)
+      .order('created_at', { ascending: false })
+      .limit(25);
+    if (error || !Array.isArray(data)) return [];
+    return data as PaymentHistoryRecord[];
+  } catch {
+    return [];
+  }
+};
+
+export const apiFetchCreditLogs = async (): Promise<CreditLogRecord[]> => {
+  const client = getSupabaseClient();
+  const session = await getCurrentSession();
+  if (!client || !session?.user?.id) return [];
+
+  try {
+    const { data, error } = await client
+      .from('credit_logs')
+      .select('id, tool_id, action, cost, refunded, created_at')
+      .eq('user_id', session.user.id)
+      .order('created_at', { ascending: false })
+      .limit(30);
+    if (error || !Array.isArray(data)) return [];
+    return data as CreditLogRecord[];
+  } catch {
+    return [];
+  }
 };
 
 export const apiCreatePaymentOrder = async (payload: {
   planId: string;
   userId?: string;
+  forceNew?: boolean;
 }) => {
   const client = getSupabaseClient();
   const session = await getCurrentSession();
   const plan = PAYMENT_PLANS[payload.planId] || PAYMENT_PLANS.pro;
+  let supabaseOrderError = '';
 
   if (client && session?.user?.id) {
     try {
       const targetUserId = session.user.id;
       const thirtyMinsAgoIso = new Date(Date.now() - 30 * 60 * 1000).toISOString();
 
-      const { data: existingOrder, error: fetchErr } = await client
-        .from('payments')
-        .select('*')
-        .eq('user_id', targetUserId)
-        .eq('plan_id', plan.id)
-        .eq('status', 'pending')
-        .gte('created_at', thirtyMinsAgoIso)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle();
+      if (!payload.forceNew) {
+        const { data: existingOrder, error: fetchErr } = await client
+          .from('payments')
+          .select('*')
+          .eq('user_id', targetUserId)
+          .eq('plan_id', plan.id)
+          .eq('status', 'pending')
+          .gte('created_at', thirtyMinsAgoIso)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
 
-      if (!fetchErr && existingOrder) {
-        return {
-          ok: true,
-          reused: true,
-          source: 'supabase' as const,
-          order: existingOrder,
-          autoVerifyEnabled: true,
-        };
+        if (!fetchErr && existingOrder) {
+          return {
+            ok: true,
+            reused: true,
+            source: 'supabase' as const,
+            order: existingOrder,
+            autoVerifyEnabled: true,
+          };
+        }
       }
 
       const orderId = `TX-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`;
@@ -511,31 +574,40 @@ export const apiCreatePaymentOrder = async (payload: {
           autoVerifyEnabled: true,
         };
       }
-    } catch {
-      // Fall back to Express API below
+      if (insertErr?.message) {
+        supabaseOrderError = insertErr.message;
+      }
+    } catch (err: any) {
+      supabaseOrderError = err?.message || 'Lỗi tạo đơn thanh toán trên Supabase.';
     }
   }
 
-  return apiRequest<{
-    ok: boolean;
-    reused?: boolean;
-    source?: 'api' | 'supabase';
-    order: {
-      id: string;
-      user_id: string;
-      plan_id: string;
-      plan_name: string;
-      amount: number;
-      credits: number;
-      transfer_code: string;
-      status: string;
-      created_at: string;
-    };
-    autoVerifyEnabled?: boolean;
-  }>('/api/payments/create', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  try {
+    return await apiRequest<{
+      ok: boolean;
+      reused?: boolean;
+      source?: 'api' | 'supabase';
+      order: {
+        id: string;
+        user_id: string;
+        plan_id: string;
+        plan_name: string;
+        amount: number;
+        credits: number;
+        transfer_code: string;
+        status: string;
+        created_at: string;
+      };
+      autoVerifyEnabled?: boolean;
+    }>('/api/payments/create', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  } catch (fallbackErr: any) {
+    throw new Error(
+      fallbackErr?.message || supabaseOrderError || 'Không thể khởi tạo đơn thanh toán.'
+    );
+  }
 };
 
 export const apiGetPaymentStatus = async (orderId: string) => {

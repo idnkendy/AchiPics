@@ -1,22 +1,84 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { User, CreditCard, History, Coins, Mail, Phone, ShieldCheck, Database, LogOut } from 'lucide-react';
-import { signOutSupabase } from '../../lib/supabase';
+import {
+  User,
+  CreditCard,
+  History,
+  Coins,
+  Mail,
+  Phone,
+  ShieldCheck,
+  Database,
+  LogOut,
+  RefreshCw,
+} from 'lucide-react';
+import {
+  apiFetchCreditLogs,
+  apiFetchPaymentHistory,
+  CreditLogRecord,
+  PaymentHistoryRecord,
+  signOutSupabase,
+} from '../../lib/supabase';
 
 export const UserProfile: React.FC = () => {
   const { user, setUser, setActiveRoute } = useApp();
   const [activeTab, setActiveTab] = useState<'profile' | 'transactions' | 'logs'>('profile');
+  const [transactions, setTransactions] = useState<PaymentHistoryRecord[]>([]);
+  const [logs, setLogs] = useState<CreditLogRecord[]>([]);
+  const [isLoadingRecords, setIsLoadingRecords] = useState(false);
 
-  const transactions = [
-    { id: 'TX-98214', date: '04/10/2026', plan: 'Gói Pro Monthly', amount: '499,000 đ', credits: '+1,250 cr' },
-    { id: 'TX-97810', date: '15/09/2026', plan: 'Gói Starter', amount: '199,000 đ', credits: '+400 cr' },
-  ];
+  const loadAccountRecords = useCallback(async () => {
+    if (!user.isLoggedIn) {
+      setTransactions([]);
+      setLogs([]);
+      return;
+    }
+    setIsLoadingRecords(true);
+    try {
+      const [paymentRows, creditRows] = await Promise.all([
+        apiFetchPaymentHistory(),
+        apiFetchCreditLogs(),
+      ]);
+      setTransactions(paymentRows);
+      setLogs(creditRows);
+    } finally {
+      setIsLoadingRecords(false);
+    }
+  }, [user.isLoggedIn]);
 
-  const logs = [
-    { action: 'Render Villa 4K (2 ảnh)', time: '04/10/2026 09:12', cost: '-30 cr' },
-    { action: 'Floor Plan 3D Isometric', time: '03/10/2026 15:40', cost: '-40 cr' },
-    { action: 'Cải tạo mặt tiền Tropical', time: '02/10/2026 11:20', cost: '-45 cr' },
-  ];
+  useEffect(() => {
+    void loadAccountRecords();
+  }, [loadAccountRecords, user.id]);
+
+  const formatViDate = (iso: string) => {
+    try {
+      return new Date(iso).toLocaleString('vi-VN');
+    } catch {
+      return iso;
+    }
+  };
+
+  const renderPaymentStatusBadge = (status: string) => {
+    if (status === 'completed') {
+      return (
+        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+          Hoàn thành
+        </span>
+      );
+    }
+    if (status === 'pending') {
+      return (
+        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+          Chờ thanh toán
+        </span>
+      );
+    }
+    return (
+      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/10 text-rose-600 dark:text-rose-300 border border-rose-500/30">
+        Đã hủy / Lỗi
+      </span>
+    );
+  };
 
   const handleLogout = async () => {
     await signOutSupabase();
@@ -183,47 +245,118 @@ export const UserProfile: React.FC = () => {
         {/* Tab 2: Transactions */}
         {activeTab === 'transactions' && (
           <div className="rounded-2xl bg-[#FFFFFF] dark:bg-[#121D30] border border-[#E2D9C8] dark:border-[#24304A] overflow-hidden">
-            <div className="p-4 border-b border-[#E2D9C8] dark:border-[#24304A] flex items-center justify-between">
+            <div className="p-4 border-b border-[#E2D9C8] dark:border-[#24304A] flex items-center justify-between gap-2">
               <h3 className="text-sm font-bold">Lịch Sử Giao Dịch</h3>
-              <span className="text-xs text-[#57657E] dark:text-[#9AA3B5]">{transactions.length} giao dịch gần đây</span>
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-[#57657E] dark:text-[#9AA3B5]">
+                  {transactions.length} đơn hàng
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void loadAccountRecords()}
+                  disabled={isLoadingRecords}
+                  className="flex items-center gap-1 text-xs font-semibold text-[#8E733D] dark:text-[#DDCDA8] hover:opacity-80 cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingRecords ? 'animate-spin' : ''}`} />
+                  <span>Làm mới</span>
+                </button>
+              </div>
             </div>
-            <div className="divide-y divide-[#E2D9C8] dark:divide-[#24304A]">
-              {transactions.map((tx) => (
-                <div key={tx.id} className="p-4 flex items-center justify-between text-xs">
-                  <div>
-                    <span className="font-bold">{tx.plan}</span>
-                    <div className="text-[11px] text-[#57657E] dark:text-[#9AA3B5] mt-0.5">
-                      Mã: {tx.id} · Ngày: {tx.date}
+            {isLoadingRecords && transactions.length === 0 ? (
+              <div className="p-8 text-center text-xs text-[#57657E] dark:text-[#9AA3B5]">
+                Đang tải lịch sử giao dịch...
+              </div>
+            ) : transactions.length === 0 ? (
+              <div className="p-8 text-center space-y-3">
+                <p className="text-xs text-[#57657E] dark:text-[#9AA3B5]">
+                  Bạn chưa có giao dịch nạp Credits nào.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveRoute('/pricing')}
+                  className="px-4 py-2 rounded-xl bg-[#D9C9A3] hover:bg-[#EDE2C8] text-[#0E1726] text-xs font-bold cursor-pointer"
+                >
+                  Xem bảng giá & Nạp Credits
+                </button>
+              </div>
+            ) : (
+              <div className="divide-y divide-[#E2D9C8] dark:divide-[#24304A]">
+                {transactions.map((tx) => (
+                  <div key={tx.id} className="p-4 flex items-center justify-between gap-4 text-xs">
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-bold">{tx.plan_name}</span>
+                        {renderPaymentStatusBadge(tx.status)}
+                      </div>
+                      <div className="text-[11px] text-[#57657E] dark:text-[#9AA3B5] mt-1">
+                        Mã CK: <span className="font-mono font-semibold">{tx.transfer_code}</span> · {formatViDate(tx.created_at)}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="font-bold block">
+                        {tx.amount_formatted || `${Number(tx.amount).toLocaleString('vi-VN')} đ`}
+                      </span>
+                      <span className="text-[#8E733D] dark:text-[#DDCDA8] font-bold">
+                        +{Number(tx.credits).toLocaleString('vi-VN')} cr
+                      </span>
                     </div>
                   </div>
-                  <div className="text-right">
-                    <span className="font-bold block">{tx.amount}</span>
-                    <span className="text-[#8E733D] dark:text-[#DDCDA8] font-bold">{tx.credits}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
         {/* Tab 3: Logs */}
         {activeTab === 'logs' && (
           <div className="rounded-2xl bg-[#FFFFFF] dark:bg-[#121D30] border border-[#E2D9C8] dark:border-[#24304A] overflow-hidden">
-            <div className="p-4 border-b border-[#E2D9C8] dark:border-[#24304A] flex items-center justify-between">
+            <div className="p-4 border-b border-[#E2D9C8] dark:border-[#24304A] flex items-center justify-between gap-2">
               <h3 className="text-sm font-bold">Nhật Ký Sử Dụng Credits</h3>
-              <span className="text-xs text-[#57657E] dark:text-[#9AA3B5]">Tự động hoàn credits khi lỗi</span>
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-[#57657E] dark:text-[#9AA3B5]">Tự động hoàn credits khi lỗi</span>
+                <button
+                  type="button"
+                  onClick={() => void loadAccountRecords()}
+                  disabled={isLoadingRecords}
+                  className="flex items-center gap-1 text-xs font-semibold text-[#8E733D] dark:text-[#DDCDA8] hover:opacity-80 cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingRecords ? 'animate-spin' : ''}`} />
+                  <span>Làm mới</span>
+                </button>
+              </div>
             </div>
-            <div className="divide-y divide-[#E2D9C8] dark:divide-[#24304A]">
-              {logs.map((log, idx) => (
-                <div key={idx} className="p-4 flex items-center justify-between text-xs">
-                  <div>
-                    <span className="font-medium">{log.action}</span>
-                    <span className="text-[11px] text-[#8792A6] dark:text-[#646E84] block mt-0.5">{log.time}</span>
-                  </div>
-                  <span className="font-bold text-rose-500">{log.cost}</span>
-                </div>
-              ))}
-            </div>
+            {isLoadingRecords && logs.length === 0 ? (
+              <div className="p-8 text-center text-xs text-[#57657E] dark:text-[#9AA3B5]">
+                Đang tải nhật ký sử dụng...
+              </div>
+            ) : logs.length === 0 ? (
+              <div className="p-8 text-center text-xs text-[#57657E] dark:text-[#9AA3B5]">
+                Chưa có lịch sử trừ/cộng Credits.
+              </div>
+            ) : (
+              <div className="divide-y divide-[#E2D9C8] dark:divide-[#24304A]">
+                {logs.map((log) => {
+                  const isPositive = Number(log.cost) > 0;
+                  return (
+                    <div key={log.id} className="p-4 flex items-center justify-between gap-4 text-xs">
+                      <div>
+                        <span className="font-medium">{log.action}</span>
+                        <span className="text-[11px] text-[#8792A6] dark:text-[#646E84] block mt-0.5">
+                          {formatViDate(log.created_at)}
+                        </span>
+                      </div>
+                      <span
+                        className={`font-bold shrink-0 ${
+                          isPositive ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-500'
+                        }`}
+                      >
+                        {isPositive ? `+${log.cost}` : log.cost} cr
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>

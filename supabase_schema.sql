@@ -226,6 +226,8 @@ VALUES
   ('starter', 'Gói Starter',        'Starter', 299000,  3000,  30,   TRUE),
   ('pro',     'Gói Pro Studio',     'Pro',     599000,  7000,  30,   TRUE),
   ('ultra',   'Gói Ultra Enterprise','Ultra',  1999000, 25000, 30,   TRUE)
+  ('pro',     'Gói Pro Studio',     'Pro',     599000,  7000,  90,   TRUE),
+  ('ultra',   'Gói Ultra Enterprise','Ultra',  1999000, 25000, 180,  TRUE)
 ON CONFLICT (id) DO UPDATE SET
   name          = EXCLUDED.name,
   plan_label    = EXCLUDED.plan_label,
@@ -730,6 +732,47 @@ CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE PROCEDURE public.handle_new_user();
 
+-- 7.5. Trigger ép giá trị đơn hàng thanh toán từ subscription_plans & chặn client tự sửa payments
+CREATE OR REPLACE FUNCTION public.protect_payment_order_integrity()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_plan RECORD;
+BEGIN
+  IF CURRENT_USER IN ('anon', 'authenticated') THEN
+    IF TG_OP = 'INSERT' THEN
+      SELECT name, price_vnd, credits
+      INTO v_plan
+      FROM public.subscription_plans
+      WHERE id = NEW.plan_id
+        AND is_active = TRUE
+        AND price_vnd > 0;
+
+      IF NOT FOUND THEN
+        RAISE EXCEPTION 'INVALID_PAYMENT_PLAN';
+      END IF;
+
+      NEW.plan_name        := v_plan.name;
+      NEW.amount           := v_plan.price_vnd;
+      NEW.amount_formatted := REPLACE(TRIM(to_char(v_plan.price_vnd, '999,999,999')), ',', '.') || ' đ';
+      NEW.credits          := v_plan.credits;
+      NEW.status           := 'pending';
+    ELSIF TG_OP = 'UPDATE' THEN
+      RAISE EXCEPTION 'PAYMENTS_UPDATE_FORBIDDEN';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_protect_payment_order ON public.payments;
+CREATE TRIGGER trg_protect_payment_order
+  BEFORE INSERT OR UPDATE ON public.payments
+  FOR EACH ROW EXECUTE PROCEDURE public.protect_payment_order_integrity();
+
 -- =============================================================================
 -- PHẦN 8: VIEW BÁO CÁO THỐNG KÊ NGƯỜI DÙNG (TÔN TRỌNG RLS VỚI SECURITY INVOKER)
 -- =============================================================================
@@ -856,6 +899,20 @@ CREATE POLICY "Users delete own assets" ON storage.objects
     AND auth.role() = 'authenticated'
     AND (storage.foldername(name))[1] = auth.uid()::TEXT
   );
+
+-- Bật Supabase Realtime cho bảng payments để trang /payment nhận cập nhật tức thì
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime')
+     AND NOT EXISTS (
+       SELECT 1 FROM pg_publication_tables
+       WHERE pubname = 'supabase_realtime'
+         AND schemaname = 'public'
+         AND tablename = 'payments'
+     ) THEN
+    ALTER PUBLICATION supabase_realtime ADD TABLE public.payments;
+  END IF;
+END $$;
 
 -- Làm mới Schema Cache của Supabase PostgREST ngay sau khi chạy
 NOTIFY pgrst, 'reload schema';

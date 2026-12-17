@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
   apiConfirmPaymentOrder,
@@ -8,17 +8,29 @@ import {
 } from '../../lib/supabase';
 import { HomepageHeader } from '../layout/HomepageHeader';
 import { Footer } from '../layout/Footer';
-import { Check, QrCode, ShieldCheck, ArrowLeft, Sparkles, Copy, CheckCheck, RefreshCw } from 'lucide-react';
+import {
+  Check,
+  QrCode,
+  ShieldCheck,
+  ArrowLeft,
+  Sparkles,
+  Copy,
+  CheckCheck,
+  RefreshCw,
+  Lock,
+  AlertCircle,
+} from 'lucide-react';
 
 export const PaymentPage: React.FC = () => {
   const { selectedPaymentPlan, user, setUser, setActiveRoute, setRedirectAfterLogin, theme } = useApp();
   const isLight = theme === 'light';
-  const [copiedField, setCopiedField] = useState<'acc' | 'code' | null>(null);
+  const [copiedField, setCopiedField] = useState<'acc' | 'amount' | 'code' | null>(null);
   const [isSuccess, setIsSuccess] = useState(false);
   const [isConfirming, setIsConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
   const [orderId, setOrderId] = useState<string | null>(null);
   const [serverTransferCode, setServerTransferCode] = useState<string | null>(null);
+  const [orderError, setOrderError] = useState<string | null>(null);
   const [autoVerifyEnabled, setAutoVerifyEnabled] = useState(false);
   const [isCreatingOrder, setIsCreatingOrder] = useState(false);
   const [isCheckingStatus, setIsCheckingStatus] = useState(false);
@@ -57,56 +69,62 @@ export const PaymentPage: React.FC = () => {
   const planAmount =
     normalizedPlanId === 'starter' ? 299000 : normalizedPlanId === 'ultra' ? 1999000 : 599000;
 
+  const planDurationDays =
+    normalizedPlanId === 'starter' ? 30 : normalizedPlanId === 'ultra' ? 180 : 90;
+
   // SePay MB Bank receiving account
   const BANK_ID = 'MBBank';
   const BANK_NAME = 'MB Bank (Ngân hàng TMCP Quân Đội)';
   const BANK_ACCOUNT = '0901040678';
   const BANK_ACCOUNT_NAME = 'TRUONG VO HAI AU';
 
-  const fallbackTransferCode = useMemo(() => {
-    const shortUid = (user.id || 'USER').replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase();
-    const rand = Math.floor(10000 + Math.random() * 90000);
-    return `ARCHIPICS${shortUid}${normalizedPlanId.toUpperCase()}${rand}`;
-  }, [user.id, normalizedPlanId]);
+  const vietQrUrl = serverTransferCode
+    ? `https://qr.sepay.vn/img?bank=${BANK_ID}&acc=${BANK_ACCOUNT}&template=compact&amount=${planAmount}&des=${encodeURIComponent(
+        serverTransferCode
+      )}`
+    : '';
 
-  const transferCode = serverTransferCode || fallbackTransferCode;
+  const loadOrCreateOrder = useCallback(
+    async (forceNew = false) => {
+      if (!user.isLoggedIn || !user.id) {
+        setOrderId(null);
+        setServerTransferCode(null);
+        setOrderError(null);
+        return;
+      }
 
-  const vietQrUrl = `https://qr.sepay.vn/img?bank=${BANK_ID}&acc=${BANK_ACCOUNT}&template=compact&amount=${planAmount}&des=${encodeURIComponent(
-    transferCode
-  )}`;
+      setIsCreatingOrder(true);
+      setOrderError(null);
+      setConfirmError(null);
 
-  // Create or reuse a pending order in the backend so the webhook can match the transfer code
-  useEffect(() => {
-    if (!user.isLoggedIn || !user.id) {
-      setOrderId(null);
-      setServerTransferCode(null);
-      return;
-    }
-
-    let cancelled = false;
-    setIsCreatingOrder(true);
-    setConfirmError(null);
-
-    apiCreatePaymentOrder({ planId: normalizedPlanId, userId: user.id })
-      .then((res) => {
-        if (cancelled) return;
-        if (res?.order) {
+      try {
+        const res = await apiCreatePaymentOrder({
+          planId: normalizedPlanId,
+          userId: user.id,
+          forceNew,
+        });
+        if (res?.order?.id && res?.order?.transfer_code) {
           setOrderId(res.order.id);
           setServerTransferCode(res.order.transfer_code);
+          setAutoVerifyEnabled(Boolean(res?.autoVerifyEnabled));
+        } else {
+          setOrderError('Không nhận được mã đơn hàng từ máy chủ. Vui lòng thử lại.');
         }
-        setAutoVerifyEnabled(Boolean(res?.autoVerifyEnabled));
-      })
-      .catch(() => {
-        // Fall back to client-generated code when backend is unavailable
-      })
-      .finally(() => {
-        if (!cancelled) setIsCreatingOrder(false);
-      });
+      } catch (err: any) {
+        setOrderError(
+          err?.message || 'Không thể kết nối máy chủ tạo đơn thanh toán. Vui lòng thử lại.'
+        );
+      } finally {
+        setIsCreatingOrder(false);
+      }
+    },
+    [user.isLoggedIn, user.id, normalizedPlanId]
+  );
 
-    return () => {
-      cancelled = true;
-    };
-  }, [user.isLoggedIn, user.id, normalizedPlanId]);
+  // Create or reuse a persisted pending order so the SePay webhook can match it
+  useEffect(() => {
+    void loadOrCreateOrder(false);
+  }, [loadOrCreateOrder]);
 
   const applyCompletedProfile = (profile: any) => {
     setUser((prev) => ({
@@ -172,7 +190,7 @@ export const PaymentPage: React.FC = () => {
     }
   };
 
-  const handleCopy = (text: string, field: 'acc' | 'code') => {
+  const handleCopy = (text: string, field: 'acc' | 'amount' | 'code') => {
     navigator.clipboard.writeText(text).catch(() => {});
     setCopiedField(field);
     setTimeout(() => setCopiedField(null), 2000);
@@ -189,12 +207,17 @@ export const PaymentPage: React.FC = () => {
       return;
     }
 
+    if (!orderId || !serverTransferCode) {
+      setConfirmError('Đơn hàng chưa được khởi tạo trên máy chủ. Vui lòng tải lại mã VietQR.');
+      return;
+    }
+
     setIsConfirming(true);
     try {
       const res = await apiConfirmPaymentOrder({
-        orderId: orderId || undefined,
+        orderId,
         planId: normalizedPlanId,
-        transferCode,
+        transferCode: serverTransferCode,
         userId: user.id,
       });
       applyCompletedProfile(res?.profile);
@@ -342,7 +365,7 @@ export const PaymentPage: React.FC = () => {
                 <div className="flex justify-between items-center">
                   <span className={isLight ? 'text-[#57657E]' : 'text-[#9AA3B5]'}>Hạn dùng gói:</span>
                   <span className={`font-semibold ${isLight ? 'text-[#0E1726]' : 'text-[#F1ECE2]'}`}>
-                    30 - 180 ngày
+                    {planDurationDays} ngày
                   </span>
                 </div>
                 <div className="flex justify-between items-center">
@@ -384,177 +407,273 @@ export const PaymentPage: React.FC = () => {
                 <span>Quét mã VietQR (SePay) chuyển khoản 24/7</span>
               </div>
 
-              {/* QR Image Frame */}
-              <div
-                className={`w-52 h-52 mx-auto rounded-2xl p-3 bg-white border-4 shadow-xl flex flex-col items-center justify-center ${
-                  isLight ? 'border-[#8E733D]/40' : 'border-[#D9C9A3]/60'
-                }`}
-              >
-                {user.isLoggedIn && isCreatingOrder && !serverTransferCode ? (
-                  <span className="w-7 h-7 rounded-full border-2 border-[#8E733D] border-t-transparent animate-spin" />
-                ) : (
-                  <img
-                    src={vietQrUrl}
-                    alt={`VietQR chuyển khoản ${planPrice}`}
-                    className="w-full h-full object-contain"
-                  />
-                )}
-              </div>
-
-              {/* Transfer Details */}
-              <div
-                className={`text-left p-4 rounded-xl border space-y-2.5 text-xs ${
-                  isLight ? 'bg-[#FAF7F0] border-[#E2D9C8]' : 'bg-[#0E1726] border-[#24304A]'
-                }`}
-              >
-                <div>
-                  <span className={`block text-[11px] ${isLight ? 'text-[#57657E]' : 'text-[#9AA3B5]'}`}>
-                    Ngân hàng nhận:
-                  </span>
-                  <span className={`font-bold ${isLight ? 'text-[#0E1726]' : 'text-[#F1ECE2]'}`}>
-                    {BANK_NAME}
-                  </span>
-                </div>
-                <div>
-                  <span className={`block text-[11px] ${isLight ? 'text-[#57657E]' : 'text-[#9AA3B5]'}`}>
-                    Số tài khoản:
-                  </span>
-                  <div className="flex items-center justify-between gap-2 mt-0.5">
-                    <span
-                      className={`font-bold font-mono text-sm tracking-wider select-all ${
-                        isLight ? 'text-[#7A6232]' : 'text-[#D9C9A3]'
-                      }`}
-                    >
-                      {BANK_ACCOUNT}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(BANK_ACCOUNT, 'acc')}
-                      className={`text-xs flex items-center gap-1 cursor-pointer transition-colors ${
-                        isLight
-                          ? 'text-[#57657E] hover:text-[#0E1726]'
-                          : 'text-[#9AA3B5] hover:text-[#F1ECE2]'
-                      }`}
-                      title="Sao chép số tài khoản"
-                    >
-                      {copiedField === 'acc' ? (
-                        <>
-                          <CheckCheck className={`w-3.5 h-3.5 ${isLight ? 'text-[#15803D]' : 'text-[#D9C9A3]'}`} />
-                          <span className={`font-medium ${isLight ? 'text-[#15803D]' : 'text-[#D9C9A3]'}`}>
-                            Đã chép
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>Sao chép</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-                <div>
-                  <span className={`block text-[11px] ${isLight ? 'text-[#57657E]' : 'text-[#9AA3B5]'}`}>
-                    Chủ tài khoản:
-                  </span>
-                  <span className={`font-bold uppercase ${isLight ? 'text-[#0E1726]' : 'text-[#F1ECE2]'}`}>
-                    {BANK_ACCOUNT_NAME}
-                  </span>
-                </div>
-                <div>
-                  <span className={`block text-[11px] ${isLight ? 'text-[#57657E]' : 'text-[#9AA3B5]'}`}>
-                    Nội dung chuyển khoản (bắt buộc):
-                  </span>
+              {!user.isLoggedIn ? (
+                <div className="py-6 space-y-4">
                   <div
-                    className={`flex items-center justify-between mt-1 p-2.5 rounded-lg border ${
-                      isLight ? 'bg-[#FFFFFF] border-[#E2D9C8]' : 'bg-[#111B2D] border-[#24304A]'
+                    className={`w-14 h-14 mx-auto rounded-2xl flex items-center justify-center border ${
+                      isLight
+                        ? 'bg-[#FAF7F0] border-[#E2D9C8] text-[#8E733D]'
+                        : 'bg-[#0E1726] border-[#24304A] text-[#D9C9A3]'
                     }`}
                   >
-                    <span
-                      className={`font-mono font-bold text-xs select-all ${
-                        isLight ? 'text-[#7A6232]' : 'text-[#D9C9A3]'
-                      }`}
-                    >
-                      {transferCode}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(transferCode, 'code')}
-                      className={`text-xs flex items-center gap-1 cursor-pointer transition-colors ${
-                        isLight
-                          ? 'text-[#57657E] hover:text-[#0E1726]'
-                          : 'text-[#9AA3B5] hover:text-[#F1ECE2]'
-                      }`}
-                      title="Sao chép mã"
-                    >
-                      {copiedField === 'code' ? (
-                        <>
-                          <CheckCheck className={`w-3.5 h-3.5 ${isLight ? 'text-[#15803D]' : 'text-[#D9C9A3]'}`} />
-                          <span className={`font-medium ${isLight ? 'text-[#15803D]' : 'text-[#D9C9A3]'}`}>
-                            Đã chép
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" />
-                          <span>Sao chép</span>
-                        </>
-                      )}
-                    </button>
+                    <Lock className="w-6 h-6" />
                   </div>
+                  <div className="space-y-1.5">
+                    <h3 className={`text-base font-bold ${isLight ? 'text-[#0E1726]' : 'text-[#F1ECE2]'}`}>
+                      Đăng nhập để nhận mã VietQR
+                    </h3>
+                    <p
+                      className={`text-xs leading-relaxed max-w-xs mx-auto ${
+                        isLight ? 'text-[#57657E]' : 'text-[#9AA3B5]'
+                      }`}
+                    >
+                      Bạn cần đăng nhập để hệ thống tạo mã đơn hàng gắn với tài khoản và tự động cộng Credits qua SePay ngay sau khi chuyển khoản.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setRedirectAfterLogin('/payment');
+                      setActiveRoute('/auth');
+                    }}
+                    className="w-full py-3.5 rounded-xl bg-[#D9C9A3] hover:bg-[#EDE2C8] text-[#0E1726] font-bold text-xs shadow-lg shadow-[#D9C9A3]/20 cursor-pointer transition-all hover:scale-[1.01]"
+                  >
+                    Đăng nhập để tạo mã VietQR →
+                  </button>
                 </div>
-              </div>
-
-              {/* Live Auto-Check Status & Action Button */}
-              {orderId && !isSuccess && (
-                <div
-                  className={`flex items-center justify-center gap-2 text-[11px] font-medium py-2 px-3 rounded-xl border ${
-                    isLight
-                      ? 'bg-[#FAF7F0] border-[#E2D9C8] text-[#7A6232]'
-                      : 'bg-[#0E1726] border-[#24304A] text-[#D9C9A3]'
-                  }`}
-                >
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>Đang chờ SePay xác nhận tự động từ MB Bank...</span>
+              ) : isCreatingOrder && !serverTransferCode ? (
+                <div className="py-12 flex flex-col items-center justify-center gap-3">
+                  <span className="w-8 h-8 rounded-full border-2 border-[#8E733D] border-t-transparent animate-spin" />
+                  <p className={`text-xs font-medium ${isLight ? 'text-[#57657E]' : 'text-[#9AA3B5]'}`}>
+                    Đang khởi tạo đơn hàng & mã VietQR...
+                  </p>
                 </div>
-              )}
-
-              {confirmError && (
-                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-left text-rose-600 dark:text-rose-300">
-                  {confirmError}
+              ) : !orderId || !serverTransferCode ? (
+                <div className="py-6 space-y-4">
+                  <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300 flex items-start gap-2.5 text-left">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>
+                      {orderError || 'Không thể khởi tạo đơn hàng thanh toán gắn với tài khoản. Vui lòng thử lại.'}
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => void loadOrCreateOrder(true)}
+                    className="w-full py-3.5 rounded-xl bg-[#D9C9A3] hover:bg-[#EDE2C8] text-[#0E1726] font-bold text-xs shadow-lg shadow-[#D9C9A3]/20 cursor-pointer flex items-center justify-center gap-2 transition-all hover:scale-[1.01]"
+                  >
+                    <RefreshCw className="w-4 h-4 text-[#0E1726]" />
+                    <span>Thử tạo lại đơn hàng</span>
+                  </button>
                 </div>
-              )}
-
-              {autoVerifyEnabled && user.isLoggedIn ? (
-                <button
-                  onClick={handleCheckStatusNow}
-                  disabled={isCheckingStatus || !orderId}
-                  className="w-full py-3.5 rounded-xl bg-[#D9C9A3] hover:bg-[#EDE2C8] disabled:opacity-60 disabled:cursor-wait text-[#0E1726] font-bold text-xs shadow-lg shadow-[#D9C9A3]/20 cursor-pointer flex items-center justify-center gap-2 transition-all hover:scale-[1.01]"
-                >
-                  <RefreshCw className={`w-4 h-4 text-[#0E1726] ${isCheckingStatus ? 'animate-spin' : ''}`} />
-                  <span>
-                    {isCheckingStatus ? 'Đang kiểm tra giao dịch...' : 'Kiểm tra giao dịch ngay'}
-                  </span>
-                </button>
               ) : (
-                <button
-                  onClick={handleConfirmPayment}
-                  disabled={isConfirming}
-                  className="w-full py-3.5 rounded-xl bg-[#D9C9A3] hover:bg-[#EDE2C8] disabled:opacity-60 disabled:cursor-wait text-[#0E1726] font-bold text-xs shadow-lg shadow-[#D9C9A3]/20 cursor-pointer flex items-center justify-center gap-2 transition-all hover:scale-[1.01]"
-                >
-                  {isConfirming ? (
-                    <span className="w-4 h-4 rounded-full border-2 border-[#0E1726] border-t-transparent animate-spin" />
-                  ) : (
-                    <Sparkles className="w-4 h-4 text-[#0E1726]" />
+                <>
+                  {/* QR Image Frame */}
+                  <div
+                    className={`w-52 h-52 mx-auto rounded-2xl p-3 bg-white border-4 shadow-xl flex flex-col items-center justify-center ${
+                      isLight ? 'border-[#8E733D]/40' : 'border-[#D9C9A3]/60'
+                    }`}
+                  >
+                    <img
+                      src={vietQrUrl}
+                      alt={`VietQR chuyển khoản ${planPrice}`}
+                      className="w-full h-full object-contain"
+                    />
+                  </div>
+
+                  {/* Transfer Details */}
+                  <div
+                    className={`text-left p-4 rounded-xl border space-y-2.5 text-xs ${
+                      isLight ? 'bg-[#FAF7F0] border-[#E2D9C8]' : 'bg-[#0E1726] border-[#24304A]'
+                    }`}
+                  >
+                    <div>
+                      <span className={`block text-[11px] ${isLight ? 'text-[#57657E]' : 'text-[#9AA3B5]'}`}>
+                        Ngân hàng nhận:
+                      </span>
+                      <span className={`font-bold ${isLight ? 'text-[#0E1726]' : 'text-[#F1ECE2]'}`}>
+                        {BANK_NAME}
+                      </span>
+                    </div>
+                    <div>
+                      <span className={`block text-[11px] ${isLight ? 'text-[#57657E]' : 'text-[#9AA3B5]'}`}>
+                        Số tài khoản:
+                      </span>
+                      <div className="flex items-center justify-between gap-2 mt-0.5">
+                        <span
+                          className={`font-bold font-mono text-sm tracking-wider select-all ${
+                            isLight ? 'text-[#7A6232]' : 'text-[#D9C9A3]'
+                          }`}
+                        >
+                          {BANK_ACCOUNT}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(BANK_ACCOUNT, 'acc')}
+                          className={`text-xs flex items-center gap-1 cursor-pointer transition-colors ${
+                            isLight
+                              ? 'text-[#57657E] hover:text-[#0E1726]'
+                              : 'text-[#9AA3B5] hover:text-[#F1ECE2]'
+                          }`}
+                          title="Sao chép số tài khoản"
+                        >
+                          {copiedField === 'acc' ? (
+                            <>
+                              <CheckCheck className={`w-3.5 h-3.5 ${isLight ? 'text-[#15803D]' : 'text-[#D9C9A3]'}`} />
+                              <span className={`font-medium ${isLight ? 'text-[#15803D]' : 'text-[#D9C9A3]'}`}>
+                                Đã chép
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Sao chép</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <span className={`block text-[11px] ${isLight ? 'text-[#57657E]' : 'text-[#9AA3B5]'}`}>
+                        Chủ tài khoản:
+                      </span>
+                      <span className={`font-bold uppercase ${isLight ? 'text-[#0E1726]' : 'text-[#F1ECE2]'}`}>
+                        {BANK_ACCOUNT_NAME}
+                      </span>
+                    </div>
+                    <div>
+                      <span className={`block text-[11px] ${isLight ? 'text-[#57657E]' : 'text-[#9AA3B5]'}`}>
+                        Số tiền chính xác:
+                      </span>
+                      <div className="flex items-center justify-between gap-2 mt-0.5">
+                        <span
+                          className={`font-bold font-mono text-sm select-all ${
+                            isLight ? 'text-[#0E1726]' : 'text-[#F1ECE2]'
+                          }`}
+                        >
+                          {planAmount.toLocaleString('vi-VN')} VNĐ
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(String(planAmount), 'amount')}
+                          className={`text-xs flex items-center gap-1 cursor-pointer transition-colors ${
+                            isLight
+                              ? 'text-[#57657E] hover:text-[#0E1726]'
+                              : 'text-[#9AA3B5] hover:text-[#F1ECE2]'
+                          }`}
+                          title="Sao chép số tiền"
+                        >
+                          {copiedField === 'amount' ? (
+                            <>
+                              <CheckCheck className={`w-3.5 h-3.5 ${isLight ? 'text-[#15803D]' : 'text-[#D9C9A3]'}`} />
+                              <span className={`font-medium ${isLight ? 'text-[#15803D]' : 'text-[#D9C9A3]'}`}>
+                                Đã chép
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Sao chép</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <span className={`block text-[11px] ${isLight ? 'text-[#57657E]' : 'text-[#9AA3B5]'}`}>
+                        Nội dung chuyển khoản (bắt buộc):
+                      </span>
+                      <div
+                        className={`flex items-center justify-between mt-1 p-2.5 rounded-lg border ${
+                          isLight ? 'bg-[#FFFFFF] border-[#E2D9C8]' : 'bg-[#111B2D] border-[#24304A]'
+                        }`}
+                      >
+                        <span
+                          className={`font-mono font-bold text-xs select-all ${
+                            isLight ? 'text-[#7A6232]' : 'text-[#D9C9A3]'
+                          }`}
+                        >
+                          {serverTransferCode}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(serverTransferCode, 'code')}
+                          className={`text-xs flex items-center gap-1 cursor-pointer transition-colors ${
+                            isLight
+                              ? 'text-[#57657E] hover:text-[#0E1726]'
+                              : 'text-[#9AA3B5] hover:text-[#F1ECE2]'
+                          }`}
+                          title="Sao chép mã"
+                        >
+                          {copiedField === 'code' ? (
+                            <>
+                              <CheckCheck className={`w-3.5 h-3.5 ${isLight ? 'text-[#15803D]' : 'text-[#D9C9A3]'}`} />
+                              <span className={`font-medium ${isLight ? 'text-[#15803D]' : 'text-[#D9C9A3]'}`}>
+                                Đã chép
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5" />
+                              <span>Sao chép</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className={`text-[11px] ${isLight ? 'text-[#57657E]' : 'text-[#9AA3B5]'}`}>
+                    Mã đơn hàng: <span className="font-mono font-semibold">{orderId}</span>
+                  </p>
+
+                  {/* Live Auto-Check Status & Action Button */}
+                  {!isSuccess && (
+                    <div
+                      className={`flex items-center justify-center gap-2 text-[11px] font-medium py-2 px-3 rounded-xl border ${
+                        isLight
+                          ? 'bg-[#FAF7F0] border-[#E2D9C8] text-[#7A6232]'
+                          : 'bg-[#0E1726] border-[#24304A] text-[#D9C9A3]'
+                      }`}
+                    >
+                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                      <span>Đang chờ SePay xác nhận tự động từ MB Bank...</span>
+                    </div>
                   )}
-                  <span>
-                    {isConfirming
-                      ? 'Đang xác nhận giao dịch...'
-                      : user.isLoggedIn
-                        ? 'Tôi Đã Chuyển Khoản Thành Công'
-                        : 'Đăng nhập để xác nhận thanh toán'}
-                  </span>
-                </button>
+
+                  {confirmError && (
+                    <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-left text-rose-600 dark:text-rose-300">
+                      {confirmError}
+                    </div>
+                  )}
+
+                  {autoVerifyEnabled ? (
+                    <button
+                      onClick={handleCheckStatusNow}
+                      disabled={isCheckingStatus || !orderId}
+                      className="w-full py-3.5 rounded-xl bg-[#D9C9A3] hover:bg-[#EDE2C8] disabled:opacity-60 disabled:cursor-wait text-[#0E1726] font-bold text-xs shadow-lg shadow-[#D9C9A3]/20 cursor-pointer flex items-center justify-center gap-2 transition-all hover:scale-[1.01]"
+                    >
+                      <RefreshCw className={`w-4 h-4 text-[#0E1726] ${isCheckingStatus ? 'animate-spin' : ''}`} />
+                      <span>
+                        {isCheckingStatus ? 'Đang kiểm tra giao dịch...' : 'Kiểm tra giao dịch ngay'}
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      onClick={handleConfirmPayment}
+                      disabled={isConfirming}
+                      className="w-full py-3.5 rounded-xl bg-[#D9C9A3] hover:bg-[#EDE2C8] disabled:opacity-60 disabled:cursor-wait text-[#0E1726] font-bold text-xs shadow-lg shadow-[#D9C9A3]/20 cursor-pointer flex items-center justify-center gap-2 transition-all hover:scale-[1.01]"
+                    >
+                      {isConfirming ? (
+                        <span className="w-4 h-4 rounded-full border-2 border-[#0E1726] border-t-transparent animate-spin" />
+                      ) : (
+                        <Sparkles className="w-4 h-4 text-[#0E1726]" />
+                      )}
+                      <span>
+                        {isConfirming
+                          ? 'Đang xác nhận giao dịch...'
+                          : 'Tôi Đã Chuyển Khoản Thành Công'}
+                      </span>
+                    </button>
+                  )}
+                </>
               )}
             </div>
           </div>

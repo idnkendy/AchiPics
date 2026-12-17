@@ -47,6 +47,7 @@ const WORKER_API_KEYS_CONFIG = {
   PROXY_ALLOWED_HOSTS: '',  // Hostname bổ sung cho /proxy-download & persist_asset
   // --- SePay Webhook ---
   SEPAY_API_KEY: '', // Đặt trùng với API Key cấu hình trên SePay Webhook (Authorization: Apikey <key>)
+  SEPAY_ACCOUNT_NUMBER: '', // (Tùy chọn) Số tài khoản nhận tiền MB Bank để lọc khớp chính xác
 };
 
 function resolveRuntimeEnv(rawEnv) {
@@ -3017,21 +3018,45 @@ async function handleProxyDownload(request, env, urlObj) {
 // 13B. SEPAY WEBHOOK HANDLER (Tự động đối soát & cộng Credits)
 // ============================================================================
 
+const SEPAY_PLAN_CATALOG = {
+  starter: { price: 299000, credits: 3000, planLabel: 'Starter', durationDays: 30 },
+  pro: { price: 599000, credits: 7000, planLabel: 'Pro', durationDays: 90 },
+  ultra: { price: 1999000, credits: 25000, planLabel: 'Ultra', durationDays: 180 },
+};
+
 async function handleSePayWebhook(request, env) {
   const expectedSecret = String(env?.SEPAY_API_KEY || '').trim();
+  if (!expectedSecret) {
+    return errorResponse(
+      request,
+      env,
+      'SEPAY_API_KEY chưa được cấu hình trên Cloudflare Worker Secrets.',
+      503
+    );
+  }
 
-  if (expectedSecret) {
-    const authHeader = String(request.headers.get('Authorization') || '').trim();
-    const providedSecret = authHeader ? authHeader.replace(/^(?:Bearer|Apikey)\s+/i, '').trim() : '';
+  const authHeader = String(request.headers.get('Authorization') || '').trim();
+  const providedSecret = authHeader ? authHeader.replace(/^(?:Bearer|Apikey)\s+/i, '').trim() : '';
 
-    if (!providedSecret || providedSecret !== expectedSecret) {
-      return errorResponse(request, env, 'Unauthorized SePay webhook API key', 401);
-    }
+  if (!providedSecret || providedSecret !== expectedSecret) {
+    return errorResponse(request, env, 'Unauthorized SePay webhook API key', 401);
   }
 
   const body = await parseRequestBody(request);
   if (!body || typeof body !== 'object') {
     return errorResponse(request, env, 'Payload JSON không hợp lệ.', 400);
+  }
+
+  const expectedAcc = String(env?.SEPAY_ACCOUNT_NUMBER || '').replace(/\D/g, '');
+  if (expectedAcc && body.accountNumber !== undefined && body.accountNumber !== null) {
+    const incomingAcc = String(body.accountNumber).replace(/\D/g, '');
+    if (incomingAcc && incomingAcc !== expectedAcc) {
+      return jsonResponse(request, env, {
+        success: true,
+        ignored: true,
+        reason: 'account_mismatch',
+      });
+    }
   }
 
   if (
@@ -3148,7 +3173,8 @@ async function handleSePayWebhook(request, env) {
     });
   }
 
-  const expectedAmount = Number(order.amount);
+  const planMeta = SEPAY_PLAN_CATALOG[order.plan_id] || null;
+  const expectedAmount = Math.max(Number(order.amount) || 0, planMeta?.price || 0);
   if (!Number.isFinite(transferAmount) || transferAmount < expectedAmount) {
     return jsonResponse(request, env, {
       success: true,
@@ -3198,19 +3224,21 @@ async function handleSePayWebhook(request, env) {
   const profiles = profileRes.ok ? await profileRes.json() : [];
   const currentProfile = Array.isArray(profiles) ? profiles[0] : null;
 
-  const creditsToAdd = Number(order.credits) || 0;
+  const creditsToAdd = planMeta ? planMeta.credits : Number(order.credits) || 0;
   const newCredits = (Number(currentProfile?.credits) || 0) + creditsToAdd;
-  const planLabel =
-    order.plan_id === 'starter'
+  const planLabel = planMeta
+    ? planMeta.planLabel
+    : order.plan_id === 'starter'
       ? 'Starter'
       : order.plan_id === 'ultra'
         ? 'Ultra'
         : 'Pro';
+  const durationDays = planMeta ? planMeta.durationDays : 30;
   const now = new Date();
-  const subEndDate = new Date(now.getTime() + 30 * 86400 * 1000);
+  const subEndDate = new Date(now.getTime() + durationDays * 86400 * 1000);
   const formattedExpiry = subEndDate.toLocaleDateString('vi-VN');
 
-  await fetch(
+  const profilePatchRes = await fetch(
     `${sbUrl}/rest/v1/profiles?id=eq.${encodeURIComponent(order.user_id)}`,
     {
       method: 'PATCH',
@@ -3224,6 +3252,14 @@ async function handleSePayWebhook(request, env) {
       }),
     }
   );
+  if (!profilePatchRes.ok) {
+    return errorResponse(
+      request,
+      env,
+      `Không thể cộng Credits cho tài khoản (${profilePatchRes.status}).`,
+      502
+    );
+  }
 
   await fetch(`${sbUrl}/rest/v1/credit_logs`, {
     method: 'POST',
@@ -3264,6 +3300,17 @@ export default {
 
     if (request.method === 'GET' && pathname === '/proxy-download') {
       return handleProxyDownload(request, env, urlObj);
+    }
+
+    if (
+      request.method === 'GET' &&
+      (pathname === '/sepay-webhook' || pathname === '/api/payments/sepay-webhook')
+    ) {
+      return jsonResponse(request, env, {
+        ok: true,
+        service: 'sepay-webhook',
+        configured: Boolean(String(env?.SEPAY_API_KEY || '').trim()),
+      });
     }
 
     if (
