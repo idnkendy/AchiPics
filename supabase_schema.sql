@@ -224,8 +224,6 @@ INSERT INTO public.subscription_plans (id, name, plan_label, price_vnd, credits,
 VALUES
   ('free',    'Gói Miễn Phí',       'Free',    0,       60,    NULL, TRUE),
   ('starter', 'Gói Starter',        'Starter', 299000,  3000,  30,   TRUE),
-  ('pro',     'Gói Pro Studio',     'Pro',     599000,  7000,  30,   TRUE),
-  ('ultra',   'Gói Ultra Enterprise','Ultra',  1999000, 25000, 30,   TRUE)
   ('pro',     'Gói Pro Studio',     'Pro',     599000,  7000,  90,   TRUE),
   ('ultra',   'Gói Ultra Enterprise','Ultra',  1999000, 25000, 180,  TRUE)
 ON CONFLICT (id) DO UPDATE SET

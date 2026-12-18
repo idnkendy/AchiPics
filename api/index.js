@@ -43,7 +43,7 @@ const WORKER_API_KEYS_CONFIG = {
 
   // --- Security & CORS ---
   ALLOWED_ORIGINS:
-    'https://ais-dev-wovpsqxdsrrfr7zj6vckuq-63494082391.asia-southeast1.run.app,https://ais-pre-wovpsqxdsrrfr7zj6vckuq-63494082391.asia-southeast1.run.app,http://localhost:3000',
+    'https://archipics.pages.dev,https://ais-dev-wovpsqxdsrrfr7zj6vckuq-63494082391.asia-southeast1.run.app,https://ais-pre-wovpsqxdsrrfr7zj6vckuq-63494082391.asia-southeast1.run.app,http://localhost:3000,http://localhost:5173',
   PROXY_ALLOWED_HOSTS: '',  // Hostname bổ sung cho /proxy-download & persist_asset
   // --- SePay Webhook ---
   SEPAY_API_KEY: '', // Đặt trùng với API Key cấu hình trên SePay Webhook (Authorization: Apikey <key>)

@@ -11,7 +11,7 @@ crons = ["*/2 * * * *"]
 
 [vars]
 # Comma-separated allowed frontend origins (e.g. https://app.archipics.vn,http://localhost:3000)
-ALLOWED_ORIGINS = ""
+ALLOWED_ORIGINS = "https://archipics.pages.dev,http://localhost:3000,http://localhost:5173"
 # Optional extra allowed hosts for /proxy-download & persist_asset
 PROXY_ALLOWED_HOSTS = ""
 
