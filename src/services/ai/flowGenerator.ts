@@ -99,6 +99,8 @@ interface FlowCreateResponse {
   projectId?: string | null;
   responseProjectId?: string | null;
   usageLogId?: string | null;
+  jobId?: string | null;
+  debugTrace?: Record<string, any> | null;
   code?: string;
   isRetryable?: boolean;
   failedAccountId?: string | null;
@@ -114,6 +116,8 @@ interface FlowCheckResponse {
   mediaId?: string | null;
   accountId?: string | null;
   projectId?: string | null;
+  taskId?: string;
+  debugTrace?: Record<string, any> | null;
   code?: string;
   isRetryable?: boolean;
   failedAccountId?: string | null;
@@ -212,6 +216,7 @@ async function runFlowUpscaleStep(params: {
   cost?: number;
   aspectRatio: string;
   nanoBananaVersion: NanoBananaVersion;
+  debugTrace?: Record<string, any> | null;
   signal?: AbortSignal;
   onStatusChange?: (stageText: string) => void;
 }): Promise<string> {
@@ -231,6 +236,7 @@ async function runFlowUpscaleStep(params: {
       usageLogId: params.usageLogId || null,
       nanoBananaVersion: params.nanoBananaVersion,
       imageModelName: params.nanoBananaVersion === 'nb2' ? 'BELUGA' : undefined,
+      debugTrace: params.debugTrace || undefined,
       skipDeduction: true,
       cost:
         params.cost || getNanoBananaCost(params.targetResolution, params.nanoBananaVersion),
@@ -415,6 +421,11 @@ export async function generateFlowImage(
     let accountId: string | null = createRes.accountId || null;
     let projectId: string | null =
       createRes.responseProjectId || createRes.projectId || null;
+    let debugTrace: Record<string, any> = { ...(createRes.debugTrace || {}) };
+    if (createRes.jobId && !params.jobId) {
+      params.jobId = createRes.jobId;
+    }
+    let pollTaskId = createRes.taskId;
 
     // Fast-Path (HHTech / OpenAI Direct / Immediate response)
     if (createRes.status === 'completed' && (createRes.imageUrl || createRes.base64)) {
@@ -439,7 +450,7 @@ export async function generateFlowImage(
             signal: params.signal,
             body: {
               action: 'flow_check',
-              taskId: createRes.taskId,
+              taskId: pollTaskId,
               jobId: params.jobId || null,
               accountId,
               projectId,
@@ -473,10 +484,18 @@ export async function generateFlowImage(
           throw pollErr;
         }
 
+        // Backend có thể chuyển sang task mới (giống Opzen: đổi taskId khi auto-retry)
+        if (checkRes.taskId && checkRes.taskId !== pollTaskId && checkRes.status !== 'failed') {
+          pollTaskId = checkRes.taskId;
+        }
+
         if (checkRes.status === 'completed') {
           mediaId = checkRes.mediaId || mediaId;
           accountId = checkRes.accountId || accountId;
           projectId = checkRes.projectId || projectId;
+          if (checkRes.debugTrace && typeof checkRes.debugTrace === 'object') {
+            debugTrace = { ...debugTrace, ...checkRes.debugTrace };
+          }
           finalImageUrl = await resolveResultImageUrl(
             checkRes.imageUrl,
             checkRes.base64,
@@ -550,6 +569,7 @@ export async function generateFlowImage(
           cost: params.cost,
           aspectRatio: params.aspectRatio,
           nanoBananaVersion: nanoVersion,
+          debugTrace,
           signal: params.signal,
           onStatusChange: params.onStatusChange,
         });

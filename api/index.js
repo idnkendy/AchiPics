@@ -43,7 +43,7 @@ const WORKER_API_KEYS_CONFIG = {
 
   // --- Security & CORS ---
   ALLOWED_ORIGINS:
-    'https://archipics.pages.dev,https://ais-dev-wovpsqxdsrrfr7zj6vckuq-63494082391.asia-southeast1.run.app,https://ais-pre-wovpsqxdsrrfr7zj6vckuq-63494082391.asia-southeast1.run.app,http://localhost:3000,http://localhost:5173',
+    'https://achipics.pages.dev,https://ais-dev-wovpsqxdsrrfr7zj6vckuq-63494082391.asia-southeast1.run.app,https://ais-pre-wovpsqxdsrrfr7zj6vckuq-63494082391.asia-southeast1.run.app,http://localhost:3000,http://localhost:5173',
   PROXY_ALLOWED_HOSTS: '',  // Hostname bổ sung cho /proxy-download & persist_asset
   // --- SePay Webhook ---
   SEPAY_API_KEY: '', // Đặt trùng với API Key cấu hình trên SePay Webhook (Authorization: Apikey <key>)
@@ -587,6 +587,14 @@ async function saveFlowTask(env, taskId, taskData) {
     accountId: taskData.accountId || null,
     projectId: taskData.projectId || null,
     responseProjectId: taskData.responseProjectId || null,
+    tableProjectId: taskData.tableProjectId || null,
+    nanoBananaVersion: taskData.nanoBananaVersion || null,
+    resolution: taskData.resolution || null,
+    isUpscale: Boolean(taskData.isUpscale),
+    skipDeduction: Boolean(taskData.skipDeduction),
+    mediaId: taskData.mediaId || null,
+    targetResolution: taskData.targetResolution || null,
+    debugTrace: taskData.debugTrace && typeof taskData.debugTrace === 'object' ? taskData.debugTrace : null,
     refunded: Boolean(taskData.refunded),
     createdAt: taskData.createdAt || new Date().toISOString(),
   };
@@ -725,17 +733,17 @@ async function deductUserCredit(
   const rpcName = isRefund ? 'refund_credits' : 'deduct_credits';
   const payload = isRefund
     ? {
-        p_user_id: userId,
-        p_amount: Math.abs(numericCost),
-        p_usage_log_id: isValidUuid(usageLogId) ? usageLogId : null,
-        p_reason: reason,
-      }
+      p_user_id: userId,
+      p_amount: Math.abs(numericCost),
+      p_usage_log_id: isValidUuid(usageLogId) ? usageLogId : null,
+      p_reason: reason,
+    }
     : {
-        p_user_id: userId,
-        p_amount: numericCost,
-        p_reason: reason,
-        p_tool_id: toolId,
-      };
+      p_user_id: userId,
+      p_amount: numericCost,
+      p_reason: reason,
+      p_tool_id: toolId,
+    };
 
   const res = await fetch(`${url}/rest/v1/rpc/${rpcName}`, {
     method: 'POST',
@@ -1386,7 +1394,9 @@ async function plenxApiFlowGenerate(env, account, params) {
   }
 
   const rawTaskId = data?.taskId || data?.data?.taskId || data?.id || data?.data?.id || '';
-  const responseProjectId = data?.projectId || data?.data?.projectId || projectId || null;
+  const actualResponseProjectId =
+    data?.projectId || data?.project_id || data?.data?.projectId || data?.data?.project_id || null;
+  const responseProjectId = actualResponseProjectId || projectId || null;
 
   if (!rawTaskId) {
     const immediateUrl =
@@ -1402,7 +1412,8 @@ async function plenxApiFlowGenerate(env, account, params) {
         base64: immediateBase64,
         mediaId: data?.mediaId || data?.data?.mediaId || null,
         projectId: responseProjectId,
-        responseProjectId,
+        responseProjectId: actualResponseProjectId,
+        tableProjectId: projectId || null,
       };
     }
     const err = new Error('PlenxAPI không trả về taskId hợp lệ.');
@@ -1416,7 +1427,8 @@ async function plenxApiFlowGenerate(env, account, params) {
     taskId: `plxapi_img_${rawTaskId}`,
     rawTaskId,
     projectId: responseProjectId,
-    responseProjectId,
+    responseProjectId: actualResponseProjectId,
+    tableProjectId: projectId || null,
   };
 }
 
@@ -1503,66 +1515,113 @@ async function plenxApiTaskCheck(env, taskId) {
   }
 
   const cleanTaskId = String(taskId || '')
+    .replace(/^plxapi_upscale_/, '')
     .replace(/^plxapi_img_/, '')
-    .replace(/^plxapi_upscale_/, '');
+    .replace(/^plxapi_req_/, 'req_')
+    .replace(/^plxapi_/, '');
 
-  const res = await fetch(`${PLENXAPI_BASE}/task?taskId=${encodeURIComponent(cleanTaskId)}`, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-    },
-  });
-
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    return {
-      status: 'failed',
-      httpStatus: res.status,
-      message: data?.error || data?.message || `PlenxAPI check HTTP ${res.status}`,
-    };
+  let res;
+  let data;
+  try {
+    res = await fetch(`${PLENXAPI_BASE}/task?taskId=${encodeURIComponent(cleanTaskId)}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    data = await res.json().catch(() => ({}));
+  } catch (err) {
+    // Lỗi mạng tạm thời: coi là đang xử lý (giống Opzen "PlenxAPI check retry")
+    return { status: 'processing', message: `PlenxAPI check retry: ${err?.message || 'network'}` };
   }
 
-  const inner = data?.data || data?.result || data;
-  const rawStatus = String(inner?.status || data?.status || '').toLowerCase();
+  if (!res.ok) {
+    const msg = data?.error || data?.message || `PlenxAPI Task Check Error (${res.status})`;
+    // 429 / 5xx: tạm thời -> tiếp tục polling; 4xx khác (401/403/404...) -> báo lỗi để phân loại retry
+    if (res.status === 429 || res.status >= 500) {
+      return { status: 'processing', message: `PlenxAPI check retry: ${msg}` };
+    }
+    return { status: 'failed', httpStatus: res.status, message: `PlenxAPI Task Check Error (${res.status}): ${msg}` };
+  }
 
-  if (
-    rawStatus === 'completed' ||
-    rawStatus === 'succeeded' ||
-    rawStatus === 'success' ||
-    rawStatus === 'done'
-  ) {
-    const media = inner?.media?.[0] || inner?.images?.[0] || inner;
-    const imageUrl =
-      media?.url || media?.imageUrl || media?.fifeUrl || inner?.url || inner?.imageUrl || null;
-    const base64 =
-      media?.encodedImage || media?.rawBytes || inner?.encodedImage || inner?.rawBytes || null;
-    const mediaId =
-      media?.mediaId ||
-      media?.mediaGenerationId ||
-      inner?.mediaId ||
-      inner?.mediaGenerationId ||
-      null;
+  const imgData = data?.data && typeof data.data === 'object' ? data.data : {};
+  const rawCheckMsg =
+    data?.message || data?.error || imgData?.message || imgData?.error || '';
+  const lowerMsg = String(rawCheckMsg).toLowerCase();
+  const isStillProcessingText =
+    lowerMsg.includes('đang xử lý') ||
+    lowerMsg.includes('processing') ||
+    lowerMsg.includes('pending') ||
+    lowerMsg.includes('running') ||
+    lowerMsg.includes('queued') ||
+    lowerMsg.includes('in_progress') ||
+    lowerMsg.includes('waiting') ||
+    lowerMsg.includes('creating');
 
+  const resolvedMediaUrl =
+    imgData.fifeUrl ||
+    imgData.mediaUrl ||
+    imgData.url ||
+    data?.url ||
+    data?.mediaUrl ||
+    data?.result?.url ||
+    data?.result?.media_url ||
+    imgData?.media?.[0]?.fifeUrl ||
+    imgData?.media?.[0]?.url ||
+    null;
+  const encodedImage =
+    imgData.encodedImage || imgData.rawBytes || data?.encodedImage || data?.rawBytes || null;
+  const rawStatus = String(imgData.status || data?.status || '').toLowerCase();
+
+  const isSuccess =
+    !isStillProcessingText &&
+    (Boolean(resolvedMediaUrl) ||
+      Boolean(encodedImage) ||
+      (data?.success !== false &&
+        (data?.code === 'success' ||
+          ['completed', 'succeeded', 'success', 'done'].includes(rawStatus))));
+  const isFailed =
+    !isStillProcessingText &&
+    !isSuccess &&
+    ((data?.success === false && data?.code !== 'processing' && data?.status !== 'processing') ||
+      data?.code === 'failed' ||
+      data?.code === 'error' ||
+      ['failed', 'error', 'cancelled'].includes(rawStatus));
+
+  if (isSuccess) {
+    const explicitMediaId =
+      imgData.mediaId || imgData.media_id || data?.mediaId || imgData?.media?.[0]?.mediaId || null;
     return {
       status: 'completed',
-      imageUrl,
-      base64,
-      mediaId,
-      projectId: inner?.projectId || data?.projectId || null,
+      imageUrl: resolvedMediaUrl,
+      base64: encodedImage,
+      // Opzen: không có mediaId thật thì dùng rawTaskId (kèm cờ fallback để debug upscale 400)
+      mediaId: explicitMediaId || cleanTaskId,
+      mediaIdFromFallback: !explicitMediaId,
+      projectId:
+        imgData.projectId ||
+        imgData.project_id ||
+        data?.projectId ||
+        data?.project_id ||
+        data?.result?.projectId ||
+        imgData?.media?.projectId ||
+        null,
+      aspectRatio: imgData.aspectRatio,
+      dimensions: imgData.dimensions,
+      message: data?.message || '',
     };
   }
 
-  if (rawStatus === 'failed' || rawStatus === 'error' || rawStatus === 'cancelled') {
+  if (isFailed) {
     return {
       status: 'failed',
-      httpStatus: Number(inner?.code || data?.code || 500),
-      message: inner?.error || inner?.message || data?.error || 'PlenxAPI task failed',
+      httpStatus: Number(imgData?.code || data?.code) || 500,
+      message: rawCheckMsg || 'PlenxAPI Task Failed',
     };
   }
 
   return {
     status: 'processing',
-    progress: inner?.progress ?? null,
+    progress: imgData?.progress ?? data?.progress ?? null,
+    message: data?.message || 'Đang xử lý...',
   };
 }
 
@@ -1712,93 +1771,85 @@ async function nanopicsV3TaskCheck(env, taskId) {
   }
 
   const cleanTaskId = String(taskId || '')
+    .replace(/^nano_v3_upscale_/, '')
     .replace(/^nano_v3_img_/, '')
     .replace(/^nano_v3_/, '');
 
-  const res = await fetch(`${NANOPICS_BASE}/task?taskId=${encodeURIComponent(cleanTaskId)}`, {
-    method: 'GET',
-    headers: {
-      Authorization: `Bearer ${auth}`,
-    },
-  });
-
-  const payload = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    return {
-      status: 'failed',
-      httpStatus: res.status,
-      message: payload?.error || payload?.message || `Nanopics V3 check HTTP ${res.status}`,
-    };
+  let res;
+  let payload;
+  try {
+    res = await fetch(`${NANOPICS_BASE}/task?taskId=${encodeURIComponent(cleanTaskId)}`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${auth}` },
+    });
+    payload = await res.json().catch(() => ({}));
+  } catch (err) {
+    return { status: 'processing', message: `Nanopics V3 check retry: ${err?.message || 'network'}` };
   }
 
-  const dataNode = payload?.data || {};
-  const resultNode = payload?.result || dataNode?.result || {};
-  const mediaList = Array.isArray(resultNode?.media)
-    ? resultNode.media
-    : Array.isArray(dataNode?.media)
-      ? dataNode.media
-      : [];
-  const firstMedia = mediaList[0] || resultNode?.media || {};
+  if (!res.ok) {
+    const msg = payload?.error || payload?.message || `Nanopics V3 Task Check Error (${res.status})`;
+    if (res.status === 429 || res.status >= 500) {
+      return { status: 'processing', message: `Nanopics V3 check retry: ${msg}` };
+    }
+    return { status: 'failed', httpStatus: res.status, message: msg };
+  }
 
-  const rawStatus = String(
-    dataNode?.status || resultNode?.status || payload?.status || ''
-  ).toLowerCase();
+  // Hỗ trợ 2 format (giống Opzen):
+  //  Format 1 (create): { success, code:'success', data:{ fifeUrl, mediaId, projectId } }
+  //  Format 2 (upscale): { success, message:'successfully', result:{ media:{ name, projectId }, encodedImage } }
+  const resData = payload?.data && typeof payload.data === 'object' ? payload.data : {};
+  const resResult = payload?.result && typeof payload.result === 'object' ? payload.result : {};
+  const rawMedia = Array.isArray(resResult.media) ? resResult.media[0] : resResult.media;
+  const resMedia = rawMedia && typeof rawMedia === 'object' ? rawMedia : {};
+  const resImage = resMedia.image?.generatedImage || {};
 
-  if (
-    rawStatus === 'completed' ||
-    rawStatus === 'succeeded' ||
-    rawStatus === 'success' ||
-    rawStatus === 'done'
-  ) {
-    const imageUrl =
-      firstMedia?.url ||
-      firstMedia?.imageUrl ||
-      firstMedia?.fifeUrl ||
-      dataNode?.url ||
-      dataNode?.imageUrl ||
-      resultNode?.url ||
-      payload?.url ||
-      null;
-    const base64 =
-      firstMedia?.encodedImage ||
-      firstMedia?.rawBytes ||
-      dataNode?.encodedImage ||
-      dataNode?.rawBytes ||
-      null;
-    const mediaId =
-      firstMedia?.mediaId ||
-      firstMedia?.mediaGenerationId ||
-      dataNode?.mediaId ||
-      resultNode?.mediaId ||
-      null;
-    const projectId =
-      firstMedia?.projectId || dataNode?.projectId || resultNode?.projectId || null;
+  const finalUrl =
+    resData.fifeUrl || resImage.fifeUrl || resData.url || resResult.url || payload?.url || null;
+  const encodedImage =
+    resData.encodedImage || resResult.encodedImage || payload?.encodedImage || null;
+  const hasMediaName = Boolean(resMedia.name);
+  const rawStatus = String(resData.status || resResult.status || payload?.status || '').toLowerCase();
 
+  const isSuccess =
+    Boolean(finalUrl) ||
+    Boolean(encodedImage) ||
+    hasMediaName ||
+    (payload?.success !== false &&
+      (payload?.code === 'success' ||
+        payload?.message === 'successfully' ||
+        ['completed', 'succeeded', 'success', 'done'].includes(rawStatus)));
+  const isFailed =
+    !isSuccess &&
+    ((payload?.success === false && payload?.code !== 'processing') ||
+      payload?.code === 'failed' ||
+      payload?.code === 'error' ||
+      ['failed', 'error', 'cancelled'].includes(rawStatus));
+
+  if (isSuccess) {
     return {
       status: 'completed',
-      imageUrl,
-      base64,
-      mediaId,
-      projectId,
+      imageUrl: finalUrl,
+      base64: encodedImage,
+      mediaId: resData.mediaId || resMedia.name || cleanTaskId,
+      projectId: resData.projectId || resMedia.projectId || resResult.projectId || null,
+      aspectRatio: resData.aspectRatio || resImage.aspectRatio || resMedia.aspectRatio,
+      message: payload?.message || 'Nanopics V3 Task Success',
     };
   }
 
-  if (rawStatus === 'failed' || rawStatus === 'error' || rawStatus === 'cancelled') {
+  if (isFailed) {
     return {
       status: 'failed',
-      httpStatus: Number(dataNode?.code || payload?.code || 500),
-      message:
-        dataNode?.error ||
-        dataNode?.message ||
-        resultNode?.error ||
-        payload?.error ||
-        'Nanopics V3 task failed',
+      httpStatus: Number(resData?.code || payload?.code) || 500,
+      message: payload?.message || payload?.error || 'Nanopics V3 Task Failed',
     };
   }
 
   return {
     status: 'processing',
-    progress: dataNode?.progress ?? payload?.progress ?? null,
+    progress: resData?.progress ?? payload?.progress ?? null,
+    message: payload?.message || 'Đang xử lý...',
   };
 }
 
@@ -2009,8 +2060,8 @@ async function openaiDirectGenerate(env, params) {
   if (!response.ok) {
     const err = new Error(
       response.data?.error?.message ||
-        response.data?.error ||
-        `OpenAI Images HTTP ${response.status}`
+      response.data?.error ||
+      `OpenAI Images HTTP ${response.status}`
     );
     err.status = response.status;
     throw err;
@@ -2196,8 +2247,8 @@ function extractUpstreamErrorMessage(data, rawText, fallback) {
       typeof data.msg === 'string' ? data.msg : null,
       Array.isArray(data.errors)
         ? data.errors
-            .map((e) => (typeof e === 'string' ? e : e?.message || JSON.stringify(e)))
-            .join('; ')
+          .map((e) => (typeof e === 'string' ? e : e?.message || JSON.stringify(e)))
+          .join('; ')
         : null,
     ].filter((v) => typeof v === 'string' && v.trim().length > 0);
     if (candidates.length > 0) {
@@ -2433,6 +2484,251 @@ async function parseRequestBody(request) {
 
 // ─── Handler: POST /flow-create ──────────────────────────────────────────────
 
+// ─── Flow response helpers (JSON giống Opzen: taskId + task_id, code, result.media[], images[]) ───
+
+function normalizeAccountKey(value) {
+  return value === undefined || value === null ? null : String(value);
+}
+
+/**
+ * Payload "hoàn tất" theo đúng khuôn Opzen:
+ *  { success, task_id, taskId, status:'completed', code:'completed', provider, projectId,
+ *    account_id, accountId, mediaId, debugTrace, url, result:{ url, media_url, encodedImage, media:[...] },
+ *    images:[{ url, media_url }], message }
+ * Có thêm `imageUrl` / `base64` phẳng để frontend Archipics đọc trực tiếp.
+ */
+function buildFlowCompletedPayload(params) {
+  const {
+    taskId,
+    provider,
+    imageUrl = null,
+    base64 = null,
+    mediaId = null,
+    accountId = null,
+    projectId = null,
+    aspectRatio,
+    dimensions,
+    debugTrace = null,
+    message = 'Hoàn thành',
+    extra = {},
+  } = params;
+  const url = imageUrl || null;
+  const fallbackEncoded = url ? null : base64 || null;
+  return {
+    success: true,
+    task_id: taskId,
+    taskId,
+    status: 'completed',
+    code: 'completed',
+    provider,
+    projectId,
+    account_id: accountId,
+    accountId,
+    mediaId,
+    ...(debugTrace ? { debugTrace } : {}),
+    url,
+    imageUrl: url,
+    base64: fallbackEncoded,
+    result: {
+      url,
+      media_url: url,
+      encodedImage: fallbackEncoded,
+      projectId,
+      account_id: accountId,
+      accountId,
+      ...(debugTrace ? { debugTrace } : {}),
+      media: [
+        {
+          url,
+          fifeUrl: url,
+          name: mediaId || taskId,
+          mediaId,
+          projectId,
+          aspectRatio,
+          dimensions,
+        },
+      ],
+    },
+    images: [{ url, media_url: url }],
+    message,
+    ...extra,
+  };
+}
+
+/** Payload "đang chạy" theo khuôn Opzen. */
+function buildFlowPendingPayload(params) {
+  const {
+    taskId,
+    provider,
+    projectId = null,
+    responseProjectId = null,
+    accountId = null,
+    debugTrace = null,
+    mediaId = null,
+    extra = {},
+  } = params;
+  return {
+    success: true,
+    status: 'pending',
+    code: 'processing',
+    provider,
+    taskId,
+    task_id: taskId,
+    projectId,
+    responseProjectId,
+    account_id: accountId,
+    accountId,
+    mediaId,
+    imageUrl: null,
+    base64: null,
+    ...(debugTrace ? { debugTrace } : {}),
+    ...extra,
+  };
+}
+
+/** Lưu base64 thành file trên Supabase Storage để không trả JSON khổng lồ (giống Opzen uploadBase64ToSupabaseStorage). */
+async function persistBase64Result(env, userId, base64, mimeType = 'image/jpeg') {
+  if (!base64) return null;
+  try {
+    return await uploadBase64ToTempCdn(env, base64, userId, mimeType);
+  } catch (err) {
+    console.warn('[FlowResult] Upload base64 thất bại, trả base64 trực tiếp:', err?.message);
+    return null;
+  }
+}
+
+/** Ghi cảnh báo retry vào generation_jobs mà KHÔNG đổi status (giống recordJobRetryWarning của Opzen). */
+async function recordJobRetryWarning(env, jobId, warningMessage) {
+  if (!jobId || !warningMessage) return false;
+  return appendJobWarning(env, jobId, warningMessage);
+}
+
+/** Đánh dấu job thất bại cuối cùng (giữ lại các cảnh báo retry trước đó). */
+async function markJobFailed(env, jobId, message) {
+  if (!jobId) return false;
+  if (message) await appendJobWarning(env, jobId, `[Final] ${message}`);
+  return updateGenerationJob(env, jobId, { status: 'failed' });
+}
+
+async function createGenerationJobRecord(env, userId, params) {
+  const { url, serviceKey } = getSupabaseEnv(env);
+  if (!url || !serviceKey || !isValidUuid(userId)) return null;
+  try {
+    const res = await fetch(`${url}/rest/v1/generation_jobs`, {
+      method: 'POST',
+      headers: serviceHeaders(env, { Prefer: 'return=representation' }),
+      body: JSON.stringify({
+        user_id: userId,
+        tool_id: params.toolId || 'render',
+        prompt: params.prompt || '',
+        cost: Number(params.cost || 0),
+        usage_log_id: isValidUuid(params.usageLogId) ? params.usageLogId : null,
+        status: params.status || 'processing',
+      }),
+    });
+    if (!res.ok) return null;
+    const rows = await res.json();
+    return Array.isArray(rows) ? rows[0] || null : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Số xu thực tế đã trừ cho usageLogId (dùng cho PRICE_MISMATCH giống Opzen). */
+async function getPaidAmountForUsageLog(env, usageLogId, userId) {
+  const { url, serviceKey } = getSupabaseEnv(env);
+  if (!url || !serviceKey || !isValidUuid(usageLogId) || !isValidUuid(userId)) return null;
+  try {
+    const res = await fetch(
+      `${url}/rest/v1/credit_logs?id=eq.${encodeURIComponent(usageLogId)}&user_id=eq.${encodeURIComponent(
+        userId
+      )}&select=cost&limit=1`,
+      { headers: serviceHeaders(env) }
+    );
+    if (!res.ok) return null;
+    const rows = await res.json();
+    const rawCost = Number(rows?.[0]?.cost);
+    if (!Number.isFinite(rawCost) || rawCost >= 0) return null;
+    return Math.abs(rawCost);
+  } catch {
+    return null;
+  }
+}
+
+/** Phân loại lỗi PlenxAPI task (khớp Opzen flow_check). */
+function classifyPlenxApiFailure(rawMsg) {
+  const errMsg = String(rawMsg || '').toLowerCase();
+  const isInvalidArg400 =
+    errMsg.includes('invalid_argument') ||
+    errMsg.includes('http 400') ||
+    errMsg.includes('"code": 400') ||
+    errMsg.includes('"code":400') ||
+    errMsg.includes('request không hợp lệ');
+  const isAuthExpired =
+    !isInvalidArg400 &&
+    (errMsg.includes('token xác thực hết hạn') ||
+      (errMsg.includes('token') && errMsg.includes('không hợp lệ')) ||
+      (errMsg.includes('token') && errMsg.includes('hết hạn')) ||
+      errMsg.includes('401') ||
+      errMsg.includes('unauthorized') ||
+      errMsg.includes('unauthenticated'));
+  const isRateLimited =
+    errMsg.includes('public_error_unusual_activity_too_much_traffic') ||
+    errMsg.includes('quá nhiều request') ||
+    errMsg.includes('too_much_traffic') ||
+    errMsg.includes('chờ 20s') ||
+    errMsg.includes('429') ||
+    errMsg.includes('rate limit') ||
+    errMsg.includes('resource_exhausted') ||
+    errMsg.includes('quota');
+  const isServiceUnavailable =
+    errMsg.includes('503') ||
+    errMsg.includes('service unavailable') ||
+    errMsg.includes('502') ||
+    errMsg.includes('500') ||
+    errMsg.includes('econnreset');
+  const isPlenxApiFailure =
+    errMsg.includes('gen video error') ||
+    errMsg.includes('generation error') ||
+    errMsg.includes('failed to generate') ||
+    errMsg.includes('plenxapi video failed');
+  return {
+    isInvalidArg400,
+    retryable: isAuthExpired || isRateLimited || isServiceUnavailable || isPlenxApiFailure,
+  };
+}
+
+/** Phân loại lỗi Nanopics V3 (khớp Opzen). */
+function isNanopicsRetryableMessage(rawMsg) {
+  const errMsg = String(rawMsg || '').toLowerCase();
+  return (
+    errMsg.includes('token') ||
+    errMsg.includes('401') ||
+    errMsg.includes('unauthorized') ||
+    errMsg.includes('429') ||
+    errMsg.includes('rate limit') ||
+    errMsg.includes('resource_exhausted') ||
+    errMsg.includes('quota') ||
+    errMsg.includes('too_much_traffic')
+  );
+}
+
+/**
+ * Chọn danh sách ứng viên tài khoản như Opzen:
+ *  - Bỏ các acc đã lỗi (failedAccountIds); nếu loại hết thì dùng lại toàn bộ pool.
+ *  - PlenxAPI: xoay vòng các acc hợp lệ cho đủ 6 lần thử.
+ */
+function buildAccountCandidates(accounts, failedAccountIds, isPlenxApi) {
+  const all = Array.isArray(accounts) ? accounts.filter(Boolean) : [];
+  const failed = new Set((failedAccountIds || []).map(String));
+  const fresh = all.filter((acc) => !failed.has(String(acc.id)));
+  const pool = fresh.length > 0 ? fresh : all;
+  const valid = pool.filter((acc) => acc.project_id);
+  if (!isPlenxApi) return valid.length > 0 ? valid : pool;
+  if (valid.length === 0) return pool;
+  return Array.from({ length: 6 }, (_, i) => valid[i % valid.length]);
+}
+
 async function handleFlowCreate(request, env, user, body) {
   const prompt = String(body.prompt || body.promptText || '').trim();
   if (!prompt) {
@@ -2450,13 +2746,31 @@ async function handleFlowCreate(request, env, user, body) {
 
   const cost = calculateFlowCost({ ...body, numberOfImages: 1 });
   let usageLogId = body.usageLogId || null;
+  let jobId = body.jobId || null;
+  const skipDeduction = body.skipDeduction === true;
 
-  if (body.skipDeduction === true) {
+  if (skipDeduction) {
     let validAuth = await verifyAuthUsage(env, usageLogId, user.id, cost);
-    if (!validAuth && body.jobId) {
-      validAuth = await isPaidJobOwnedBy(env, body.jobId, user.id, cost);
+    if (!validAuth && jobId) {
+      validAuth = await isPaidJobOwnedBy(env, jobId, user.id, cost);
     }
     if (!validAuth) {
+      // PRICE GUARD (giống Opzen): đã trừ xu nhưng thấp hơn giá hiện tại -> 409 PRICE_MISMATCH
+      const paid = await getPaidAmountForUsageLog(env, usageLogId, user.id);
+      if (paid !== null && paid > 0 && paid < cost) {
+        return jsonResponse(
+          request,
+          env,
+          {
+            success: false,
+            status: 'failed',
+            code: 'PRICE_MISMATCH',
+            error: 'PRICE_MISMATCH',
+            message: `Giá hiển thị (${paid} credits) không khớp giá hiện tại (${cost} credits). Vui lòng tải lại trang để cập nhật bảng giá mới.`,
+          },
+          409
+        );
+      }
       return errorResponse(
         request,
         env,
@@ -2490,6 +2804,20 @@ async function handleFlowCreate(request, env, user, body) {
     }
   }
 
+  // Job: tạo mới nếu chưa có (giống Opzen), hoặc chuyển về 'processing' khi frontend retry
+  if (!jobId) {
+    const created = await createGenerationJobRecord(env, user.id, {
+      toolId: body.toolId || 'render',
+      prompt,
+      cost,
+      usageLogId,
+      status: 'processing',
+    });
+    if (created?.id) jobId = created.id;
+  } else {
+    await updateGenerationJob(env, jobId, { status: 'processing' });
+  }
+
   const modelType = String(body.modelType || 'image').toLowerCase();
   const resolution = String(body.resolution || '1K').toUpperCase();
   const nanoBananaVersion =
@@ -2510,7 +2838,8 @@ async function handleFlowCreate(request, env, user, body) {
     resolution,
     gptMode: body.gptMode || body.quality || 'low',
     aspectRatio: body.aspectRatio || '16:9',
-    imageModel: nanoBananaVersion === 'nb2' ? NANO_BANANA_2_PLENXAPI_MODEL : body.imageModel || 'GEM_PIX_2',
+    imageModel:
+      nanoBananaVersion === 'nb2' ? NANO_BANANA_2_PLENXAPI_MODEL : body.imageModel || 'GEM_PIX_2',
     nanoBananaVersion,
     thinkingLevel: nanoBananaVersion === 'nb2' ? null : body.thinkingLevel || null,
     seed: body.seed,
@@ -2519,58 +2848,41 @@ async function handleFlowCreate(request, env, user, body) {
     server: body.server || 'vip1',
   };
 
+  const failedAccountIds = Array.isArray(body.failedAccountIds)
+    ? body.failedAccountIds.map(String)
+    : [];
+  let accountPool = [];
   let providerResult;
+
   try {
-    if (selectedProvider === 'plenxapi') {
-      const accounts = await getAllAccounts(env, false, 'image');
-      if (accounts.length === 0 && !body.forceProvider && getPlenxAiKeyPool(env).length > 0) {
+    if (selectedProvider === 'plenxapi' || selectedProvider === 'nanopics') {
+      accountPool = await getAllAccounts(env, false, 'image');
+      const isPlenxApi = selectedProvider === 'plenxapi';
+
+      if (accountPool.length === 0 && !body.forceProvider && getPlenxAiKeyPool(env).length > 0) {
         activeProvider = 'plenxai';
         fallbackReason = 'NO_VIDEO_ACCOUNTS';
-        if (body.jobId) {
+        if (jobId) {
           await appendJobWarning(
             env,
-            body.jobId,
-            '[Fallback] Không có tài khoản video_accounts khả dụng cho PlenxAPI, tự động chuyển sang PlenxAI.'
+            jobId,
+            `[Fallback] Không có tài khoản video_accounts khả dụng cho ${
+              isPlenxApi ? 'PlenxAPI' : 'Nanopics'
+            }, tự động chuyển sang PlenxAI.`
           );
         }
         providerResult = await plenxAiGenerateImage(env, commonParams);
       } else {
+        const candidates = buildAccountCandidates(accountPool, failedAccountIds, isPlenxApi);
         providerResult = await executeWithFailover(
           env,
-          accounts,
-          'plenxApiFlowGenerate',
-          (acc) => plenxApiFlowGenerate(env, acc, commonParams),
-          {
-            jobId: body.jobId || null,
-            failedAccountIds: body.failedAccountIds || [],
-            isPlenxApi: true,
-          }
-        );
-      }
-    } else if (selectedProvider === 'nanopics') {
-      const accounts = await getAllAccounts(env, false, 'image');
-      if (accounts.length === 0 && !body.forceProvider && getPlenxAiKeyPool(env).length > 0) {
-        activeProvider = 'plenxai';
-        fallbackReason = 'NO_VIDEO_ACCOUNTS';
-        if (body.jobId) {
-          await appendJobWarning(
-            env,
-            body.jobId,
-            '[Fallback] Không có tài khoản video_accounts khả dụng cho Nanopics, tự động chuyển sang PlenxAI.'
-          );
-        }
-        providerResult = await plenxAiGenerateImage(env, commonParams);
-      } else {
-        providerResult = await executeWithFailover(
-          env,
-          accounts,
-          'triggerFlowMediaCreate',
-          (acc) => triggerFlowMediaCreate(env, acc, commonParams),
-          {
-            jobId: body.jobId || null,
-            failedAccountIds: body.failedAccountIds || [],
-            isPlenxApi: false,
-          }
+          candidates,
+          isPlenxApi ? 'plenxApiFlowGenerate' : 'triggerFlowMediaCreate',
+          (acc) =>
+            isPlenxApi
+              ? plenxApiFlowGenerate(env, acc, commonParams)
+              : triggerFlowMediaCreate(env, acc, commonParams),
+          { jobId, failedAccountIds: [], isPlenxApi }
         );
       }
     } else if (selectedProvider === 'hhtech') {
@@ -2587,10 +2899,10 @@ async function handleFlowCreate(request, env, user, body) {
         if (isGpt && env?.OPENAI_API_KEY && isRetryableUpstreamError(plxErr, false)) {
           activeProvider = 'openai';
           fallbackReason = 'PLENXAI_FALLBACK';
-          if (body.jobId) {
+          if (jobId) {
             await appendJobWarning(
               env,
-              body.jobId,
+              jobId,
               `[Fallback] PlenxAI lỗi (${plxErr.message}), chuyển sang OpenAI Direct.`
             );
           }
@@ -2604,7 +2916,7 @@ async function handleFlowCreate(request, env, user, body) {
     }
   } catch (err) {
     let refundedNow = false;
-    if (body.skipDeduction !== true && cost > 0) {
+    if (!skipDeduction && cost > 0) {
       const refRes = await deductUserCredit(
         user.id,
         env,
@@ -2619,7 +2931,14 @@ async function handleFlowCreate(request, env, user, body) {
     const upstreamStatus = Number(err?.status || 502);
     const httpStatus = upstreamStatus === 401 || upstreamStatus === 403 ? 502 : upstreamStatus;
     const retryable = isRetryableUpstreamError(err, activeProvider === 'plenxapi');
+
+    // Opzen: lỗi khởi tạo ghi vào generation_jobs và đánh dấu failed (retry của frontend sẽ đặt lại processing)
+    if (jobId) {
+      await markJobFailed(env, jobId, err?.message || 'Lỗi khởi tạo tạo ảnh');
+    }
+
     return errorResponse(request, env, err?.message || 'Lỗi kết nối provider tạo ảnh.', httpStatus, {
+      status: 'failed',
       provider: activeProvider,
       ...(activeProvider !== selectedProvider
         ? { requestedProvider: selectedProvider, fallbackReason }
@@ -2627,54 +2946,93 @@ async function handleFlowCreate(request, env, user, body) {
       upstreamStatus,
       isRetryable: retryable,
       code: retryable ? 'retry_needed' : 'GENERATION_FAILED',
+      failedAccountId: err?.accountId || null,
       refunded: refundedNow,
       usageLogId,
+      jobId,
     });
   }
 
   const finalProvider = providerResult.provider || activeProvider;
+  const usedAccountId = normalizeAccountKey(providerResult.accountId || providerResult.account_id);
+  const usedAccountObj = accountPool.find((acc) => String(acc.id) === usedAccountId) || null;
+  const responseProjectId = providerResult.responseProjectId || null;
+  const returnProjectId =
+    responseProjectId || providerResult.projectId || usedAccountObj?.project_id || null;
+  const tableProjectId = usedAccountObj?.project_id || providerResult.tableProjectId || null;
+  const debugTrace = {
+    createAccountId: usedAccountId,
+    createTableProjectId: tableProjectId,
+    createResponseProjectId: responseProjectId,
+    createFinalProjectId: returnProjectId,
+  };
+
+  const baseExtra = {
+    usageLogId,
+    jobId,
+    cost,
+    nanoBananaVersion,
+    resolution,
+    ...(finalProvider !== selectedProvider
+      ? { requestedProvider: selectedProvider, fallbackReason }
+      : {}),
+  };
+
+  let responsePayload;
+
+  // Provider đồng bộ (HHTech / OpenAI...) hoặc PlenxAPI trả ngay kết quả
+  const immediateUrl = providerResult.imageUrl || null;
+  const immediateBase64 = providerResult.base64 || null;
+  if (providerResult.status === 'completed' && (immediateUrl || immediateBase64)) {
+    const finalUrl = immediateUrl || (await persistBase64Result(env, user.id, immediateBase64));
+    if (jobId && finalUrl) {
+      await updateGenerationJob(env, jobId, { status: 'completed', result_url: finalUrl });
+    }
+    responsePayload = buildFlowCompletedPayload({
+      taskId: providerResult.taskId,
+      provider: finalProvider,
+      imageUrl: finalUrl,
+      base64: finalUrl ? null : immediateBase64,
+      mediaId: providerResult.mediaId || null,
+      accountId: usedAccountId,
+      projectId: returnProjectId,
+      debugTrace,
+      extra: baseExtra,
+    });
+  } else {
+    responsePayload = buildFlowPendingPayload({
+      taskId: providerResult.taskId,
+      provider: finalProvider,
+      projectId: returnProjectId,
+      responseProjectId,
+      accountId: usedAccountId,
+      debugTrace,
+      mediaId: providerResult.mediaId || null,
+      extra: baseExtra,
+    });
+  }
 
   if (providerResult?.taskId) {
     await saveFlowTask(env, providerResult.taskId, {
       userId: user.id,
       cost,
       usageLogId,
-      jobId: body.jobId || null,
+      jobId,
       provider: finalProvider,
       nanoBananaVersion,
       resolution,
-      accountId: providerResult.accountId || null,
-      projectId: providerResult.projectId || null,
-      responseProjectId: providerResult.responseProjectId || providerResult.projectId || null,
+      accountId: usedAccountId,
+      projectId: returnProjectId,
+      responseProjectId,
+      tableProjectId,
+      debugTrace,
       refunded: false,
     });
   }
 
-  if (body.jobId && providerResult?.accountId) {
-    await updateGenerationJob(env, body.jobId, {
-      account_id: providerResult.accountId,
-    });
+  if (jobId && usedAccountId) {
+    await updateGenerationJob(env, jobId, { account_id: usedAccountId });
   }
-
-  const responsePayload = {
-    success: true,
-    status: providerResult.status || 'pending',
-    provider: finalProvider,
-    ...(finalProvider !== selectedProvider
-      ? { requestedProvider: selectedProvider, fallbackReason }
-      : {}),
-    taskId: providerResult.taskId,
-    imageUrl: providerResult.imageUrl || null,
-    base64: providerResult.base64 || null,
-    mediaId: providerResult.mediaId || null,
-    accountId: providerResult.accountId || null,
-    projectId: providerResult.responseProjectId || providerResult.projectId || null,
-    responseProjectId: providerResult.responseProjectId || null,
-    usageLogId,
-    cost,
-    nanoBananaVersion,
-    resolution,
-  };
 
   if (idempotencyKey) {
     await saveIdempotency(env, user.id, idempotencyKey, responsePayload);
@@ -2696,85 +3054,154 @@ async function handleFlowCheck(request, env, user, body) {
     return errorResponse(request, env, 'Không có quyền kiểm tra tác vụ này.', 403);
   }
 
+  const isUpscaleTask = Boolean(taskData?.isUpscale) || taskId.startsWith('plxapi_upscale_');
+  let providerName = taskData?.provider || body.provider || null;
+
   let checkResult;
-  if (taskId.startsWith('oai_') || taskId.startsWith('hht_')) {
+  if (taskId.startsWith('oai_') || taskId.startsWith('hht_') || taskId.startsWith('openai_')) {
     const cachedSync = await getOaiTask(env, taskId);
-    if (cachedSync) {
-      checkResult = {
-        status: 'completed',
-        imageUrl: cachedSync.imageUrl,
-        provider: cachedSync.provider,
-      };
-    } else {
-      checkResult = { status: 'failed', httpStatus: 404, message: 'Không tìm thấy kết quả cache.' };
-    }
-  } else if (taskId.startsWith('plxapi_img_') || taskId.startsWith('plxapi_upscale_')) {
+    providerName = cachedSync?.provider || providerName || 'hhtech';
+    checkResult = cachedSync
+      ? { status: 'completed', imageUrl: cachedSync.imageUrl }
+      : { status: 'failed', httpStatus: 404, message: 'Không tìm thấy kết quả cache.' };
+  } else if (taskId.startsWith('plxapi_')) {
+    providerName = 'plenxapi';
     checkResult = await plenxApiTaskCheck(env, taskId);
   } else if (taskId.startsWith('nano_v3_')) {
+    providerName = 'nanopics';
     checkResult = await nanopicsV3TaskCheck(env, taskId);
   } else if (taskId.startsWith('tst_')) {
+    providerName = 'tramsangtao';
     checkResult = await tstTaskCheck(env, taskId);
   } else if (taskId.startsWith('plx_')) {
+    providerName = 'plenxai';
     checkResult = await plenxAiTaskCheck(env, taskId);
   } else {
     return errorResponse(request, env, `Prefix taskId không hợp lệ: ${taskId}`, 400);
   }
 
   const jobId = body.jobId || taskData?.jobId || null;
-  const accountId = body.accountId || taskData?.accountId || null;
-  const projectId =
-    checkResult.projectId ||
-    taskData?.responseProjectId ||
+  const activeAccountId = normalizeAccountKey(
+    taskData?.accountId || body.accountId || body.account_id
+  );
+  const checkResponseProjectId = checkResult.projectId || null;
+  const responseProjectId = checkResponseProjectId || taskData?.responseProjectId || null;
+  const returnProjectId =
+    responseProjectId ||
     taskData?.projectId ||
     body.projectId ||
+    taskData?.tableProjectId ||
     null;
 
   if (checkResult.status === 'completed') {
-    return jsonResponse(request, env, {
-      success: true,
-      status: 'completed',
-      taskId,
-      provider: taskData?.provider || checkResult.provider || null,
-      imageUrl: checkResult.imageUrl || null,
-      base64: checkResult.base64 || null,
-      mediaId: checkResult.mediaId || null,
-      accountId,
-      projectId,
-    });
+    let finalUrl = checkResult.imageUrl || null;
+    let encoded = checkResult.base64 || null;
+    // Chỉ có base64 (VD ảnh upscale 2K/4K/8K): upload lên Storage để không trả JSON quá lớn (giống Opzen)
+    if (!finalUrl && encoded) {
+      const uploaded = await persistBase64Result(env, user.id || taskData?.userId, encoded);
+      if (uploaded) {
+        finalUrl = uploaded;
+        encoded = null;
+      }
+    }
+
+    const debugTrace = {
+      ...(taskData?.debugTrace && typeof taskData.debugTrace === 'object' ? taskData.debugTrace : {}),
+      createAccountId: taskData?.debugTrace?.createAccountId ?? taskData?.accountId ?? null,
+      createTableProjectId: taskData?.tableProjectId ?? null,
+      createResponseProjectId: taskData?.responseProjectId ?? null,
+      checkAccountId: activeAccountId,
+      checkResponseProjectId,
+      checkFinalProjectId: returnProjectId,
+      checkMediaId: checkResult.mediaId || null,
+      checkMediaIdFromFallback: Boolean(checkResult.mediaIdFromFallback),
+    };
+
+    if (jobId && finalUrl) {
+      await updateGenerationJob(env, jobId, { status: 'completed', result_url: finalUrl });
+    }
+
+    return jsonResponse(
+      request,
+      env,
+      buildFlowCompletedPayload({
+        taskId,
+        provider: providerName,
+        imageUrl: finalUrl,
+        base64: encoded,
+        mediaId: checkResult.mediaId || null,
+        accountId: activeAccountId,
+        projectId: returnProjectId,
+        aspectRatio: checkResult.aspectRatio,
+        dimensions: checkResult.dimensions,
+        debugTrace,
+        message:
+          providerName === 'plenxapi'
+            ? 'PlenxAPI Task Success'
+            : providerName === 'nanopics'
+              ? 'Nanopics V3 Task Success'
+              : 'Hoàn thành',
+      })
+    );
   }
 
   if (checkResult.status === 'processing' || checkResult.status === 'pending') {
     return jsonResponse(request, env, {
       success: true,
-      status: 'processing',
+      task_id: taskId,
       taskId,
+      status: 'processing',
+      code: 'processing',
+      provider: providerName,
       progress: checkResult.progress ?? null,
+      message: checkResult.message || 'Đang xử lý...',
     });
   }
 
+  // ── Thất bại ──
   const errMessage = checkResult.message || 'Tác vụ tạo ảnh thất bại.';
-  const retryable = isCheckRetryableMessage(checkResult.httpStatus, errMessage);
+  let isInvalidArg400 = false;
+  let retryable;
+  if (providerName === 'plenxapi') {
+    const cls = classifyPlenxApiFailure(errMessage);
+    isInvalidArg400 = cls.isInvalidArg400;
+    retryable = cls.retryable;
+  } else if (providerName === 'nanopics') {
+    retryable = isNanopicsRetryableMessage(errMessage);
+  } else {
+    retryable = isCheckRetryableMessage(checkResult.httpStatus, errMessage);
+  }
+
+  const failedAccId = activeAccountId || 'unknown';
 
   if (retryable) {
+    // Frontend dừng polling và gọi lại /flow-create với failedAccountIds (giống Opzen)
     if (jobId) {
-      await appendJobWarning(
-        env,
-        jobId,
-        `[Retry Warning] Check Acc ${accountId || 'unknown'}: ${errMessage}`
-      );
+      await recordJobRetryWarning(env, jobId, `Acc ${failedAccId}: ${errMessage}`);
     }
     return jsonResponse(request, env, {
       success: false,
       status: 'failed',
       code: 'retry_needed',
       isRetryable: true,
-      failedAccountId: accountId,
+      taskId,
+      task_id: taskId,
+      provider: providerName,
+      failedAccountId: failedAccId,
+      account_id: failedAccId,
+      jobId,
       message: errMessage,
     });
   }
 
   let refunded = false;
-  if (taskData && !taskData.refunded && Number(taskData.cost || 0) > 0 && taskData.userId) {
+  if (
+    taskData &&
+    !taskData.refunded &&
+    !taskData.skipDeduction &&
+    Number(taskData.cost || 0) > 0 &&
+    taskData.userId
+  ) {
     const refundRes = await deductUserCredit(
       taskData.userId,
       env,
@@ -2790,14 +3217,22 @@ async function handleFlowCheck(request, env, user, body) {
   }
 
   if (jobId) {
-    await appendJobWarning(env, jobId, `[Failed] ${errMessage}`);
+    if (isUpscaleTask) {
+      // Upscale lỗi: chỉ ghi cảnh báo, KHÔNG ép failed để ảnh gốc vẫn hoàn thành (giống Opzen)
+      await recordJobRetryWarning(env, jobId, `[Upscale Failed] ${errMessage}`);
+    } else {
+      await markJobFailed(env, jobId, errMessage);
+    }
   }
 
   return jsonResponse(request, env, {
     success: false,
+    task_id: taskId,
+    taskId,
     status: 'failed',
-    code: 'TASK_FAILED',
+    code: isInvalidArg400 ? 'invalid_argument_400' : 'failed',
     isRetryable: false,
+    provider: providerName,
     refunded,
     message: errMessage,
   });
@@ -2825,13 +3260,14 @@ async function handleFlowUpscale(request, env, user, body) {
         numberOfImages: 1,
       })
   );
+  const skipDeduction = body.skipDeduction === true;
 
-  if (body.skipDeduction === true) {
+  if (skipDeduction) {
     let authorized = await verifyAuthUsage(env, usageLogId, user.id, upscaleCost);
     if (!authorized && jobId) {
       const ownsPaidJob = await isPaidJobOwnedBy(env, jobId, user.id, upscaleCost);
       if (ownsPaidJob) {
-        const freeLimit = await checkAndIncrementFreeUpscale(env, jobId, 2);
+        const freeLimit = await checkAndIncrementFreeUpscale(env, jobId, 24);
         if (!freeLimit.allowed) {
           return errorResponse(
             request,
@@ -2870,62 +3306,164 @@ async function handleFlowUpscale(request, env, user, body) {
     }
   }
 
-  let account = null;
-  if (body.accountId) {
-    account = await getAccountById(env, body.accountId);
+  const refundIfCharged = async (reason) => {
+    if (!skipDeduction && upscaleCost > 0) {
+      await deductUserCredit(user.id, env, -upscaleCost, reason, 'upscale', usageLogId);
+    }
+  };
+
+  const prevTrace =
+    body.debugTrace && typeof body.debugTrace === 'object' ? body.debugTrace : {};
+  const formatTrace = (usedAcc, usedProj) =>
+    `[UpscaleTrace] mediaId=${mediaId} (fallback=${prevTrace.checkMediaIdFromFallback ? 'YES' : 'NO'}) | create(acc=${
+      prevTrace.createAccountId ?? 'null'
+    }, tableProj=${prevTrace.createTableProjectId ?? 'null'}, respProj=${
+      prevTrace.createResponseProjectId ?? 'null'
+    }) | check(acc=${prevTrace.checkAccountId ?? 'null'}, respProj=${
+      prevTrace.checkResponseProjectId ?? 'null'
+    }, finalProj=${prevTrace.checkFinalProjectId ?? 'null'}) | upscale(reqAcc=${
+      body.accountId || body.account_id || 'null'
+    }, usedAcc=${usedAcc?.id ?? 'null'}, reqProj=${body.projectId || 'null'}, usedProj=${
+      usedProj || 'null'
+    }, accTableProj=${usedAcc?.project_id || 'null'})`;
+
+  // Media thuộc đúng tài khoản/project đã tạo ảnh -> KHÔNG fallback sang acc đầu bảng (giống Opzen)
+  const requestedAccountId = body.accountId || body.account_id || null;
+  let targetAccount = null;
+  if (requestedAccountId) {
+    targetAccount = await getAccountById(env, requestedAccountId);
   }
-  if (!account) {
+  if (!targetAccount && body.projectId) {
     const pool = await getAllAccounts(env, true, 'image');
-    account = pool[0] || null;
-  }
-  if (!account) {
-    return errorResponse(request, env, 'Không tìm thấy tài khoản Flow để thực hiện upscale.', 503);
+    targetAccount = pool.find((acc) => acc.project_id === body.projectId) || null;
   }
 
+  if (!targetAccount || !targetAccount.access_token) {
+    const missingMsg = `[Upscale 400] Không tìm thấy đúng accountId=${
+      requestedAccountId || 'null'
+    } có access_token (không fallback sang acc đầu bảng). ${formatTrace(null, body.projectId || null)}`;
+    if (jobId) await recordJobRetryWarning(env, jobId, missingMsg);
+    await refundIfCharged('Hoàn xu: không tìm thấy tài khoản upscale');
+    return jsonResponse(
+      request,
+      env,
+      {
+        success: false,
+        status: 'failed',
+        code: 'failed',
+        provider,
+        message: missingMsg,
+        usageLogId,
+        jobId,
+      },
+      400
+    );
+  }
+
+  const resolvedProjectId = body.projectId || targetAccount.project_id || null;
+  const mergedTrace = {
+    ...prevTrace,
+    mediaId,
+    upscaleReqAccountId: requestedAccountId,
+    upscaleUsedAccountId: targetAccount.id,
+    upscaleReqProjectId: body.projectId || null,
+    upscaleUsedProjectId: resolvedProjectId,
+    upscaleAccTableProjectId: targetAccount.project_id || null,
+  };
+
   try {
+    const isPlenxApi = provider !== 'nanopics';
+    // Giữ cố định đúng 1 tài khoản, thử lại tối đa 6 lần (PlenxAPI) / 3 lần (Nanopics) như Opzen
+    const candidates = Array.from({ length: isPlenxApi ? 6 : 3 }, () => targetAccount);
     let result;
-    if (provider === 'nanopics') {
-      result = await triggerFlowMediaUpscale(env, account, {
-        mediaId,
-        projectId: body.projectId || account.project_id,
-        targetResolution,
-      });
-    } else {
-      result = await plenxApiFlowUpscale(env, account, {
-        mediaId,
-        projectId: body.projectId || account.project_id,
-        targetResolution,
-      });
+    try {
+      result = await executeWithFailover(
+        env,
+        candidates,
+        isPlenxApi ? 'plenxApiFlowUpscale' : 'triggerFlowMediaUpscale',
+        (acc) =>
+          isPlenxApi
+            ? plenxApiFlowUpscale(env, acc, { mediaId, projectId: resolvedProjectId, targetResolution })
+            : triggerFlowMediaUpscale(env, acc, { mediaId, projectId: resolvedProjectId, targetResolution }),
+        { jobId, failedAccountIds: [], isPlenxApi }
+      );
+    } catch (upErr) {
+      const errStr = String(upErr?.message || '');
+      if (
+        errStr.includes('400') ||
+        errStr.includes('INVALID_ARGUMENT') ||
+        errStr.toLowerCase().includes('không hợp lệ')
+      ) {
+        const traceLine = `${errStr} | ${formatTrace(targetAccount, resolvedProjectId)}`;
+        if (jobId) await recordJobRetryWarning(env, jobId, traceLine);
+        upErr.message = traceLine;
+      }
+      throw upErr;
+    }
+
+    const resultProvider = result.provider || provider;
+    const resultProject = result.projectId || resolvedProjectId;
+
+    // Kết quả trả ngay: upload base64 lên Storage rồi trả URL (giống Opzen)
+    if (result.status === 'completed' && (result.imageUrl || result.base64)) {
+      const finalUrl = result.imageUrl || (await persistBase64Result(env, user.id, result.base64));
+      if (jobId && finalUrl) {
+        await updateGenerationJob(env, jobId, { status: 'completed', result_url: finalUrl });
+      }
+      return jsonResponse(
+        request,
+        env,
+        buildFlowCompletedPayload({
+          taskId: result.taskId,
+          provider: resultProvider,
+          imageUrl: finalUrl,
+          base64: finalUrl ? null : result.base64,
+          mediaId: result.mediaId || mediaId,
+          accountId: targetAccount.id,
+          projectId: resultProject,
+          debugTrace: mergedTrace,
+          extra: { usageLogId, jobId },
+        })
+      );
     }
 
     if (result?.taskId) {
       await saveFlowTask(env, result.taskId, {
         userId: user.id,
-        cost: body.skipDeduction === true ? 0 : upscaleCost,
+        cost: skipDeduction ? 0 : upscaleCost,
+        skipDeduction,
         usageLogId,
         jobId,
-        provider: result.provider || provider,
-        accountId: account.id,
-        projectId: result.projectId || body.projectId || account.project_id || null,
+        provider: resultProvider,
+        isUpscale: true,
+        accountId: targetAccount.id,
+        projectId: resultProject,
         responseProjectId: result.projectId || null,
+        mediaId,
+        targetResolution,
+        debugTrace: mergedTrace,
         refunded: false,
       });
     }
 
-    return jsonResponse(request, env, {
-      success: true,
-      status: result.status || 'pending',
-      provider: result.provider || provider,
-      taskId: result.taskId,
-      imageUrl: result.imageUrl || null,
-      base64: result.base64 || null,
-      accountId: account.id,
-      projectId: result.projectId || body.projectId || account.project_id || null,
-    });
+    return jsonResponse(
+      request,
+      env,
+      buildFlowPendingPayload({
+        taskId: result.taskId,
+        provider: resultProvider,
+        projectId: resultProject,
+        accountId: targetAccount.id,
+        debugTrace: mergedTrace,
+        mediaId,
+        extra: { usageLogId, jobId },
+      })
+    );
   } catch (err) {
     if (jobId) {
-      await appendJobWarning(env, jobId, `[Upscale Warning] ${err?.message || 'Upscale lỗi'}`);
+      await recordJobRetryWarning(env, jobId, `[Upscale Warning] ${err?.message || 'Upscale lỗi'}`);
     }
+    await refundIfCharged('Hoàn xu: lỗi khởi tạo upscale');
     const upstreamStatus = Number(err?.status || 502);
     const httpStatus = upstreamStatus === 401 || upstreamStatus === 403 ? 502 : upstreamStatus;
     return errorResponse(
@@ -2933,7 +3471,7 @@ async function handleFlowUpscale(request, env, user, body) {
       env,
       err?.message || 'Upscale ảnh thất bại.',
       httpStatus,
-      { upstreamStatus }
+      { upstreamStatus, status: 'failed', provider, usageLogId, jobId }
     );
   }
 }
