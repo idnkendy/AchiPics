@@ -2486,6 +2486,157 @@ async function parseRequestBody(request) {
 
 // ─── Flow response helpers (JSON giống Opzen: taskId + task_id, code, result.media[], images[]) ───
 
+// ─── Google Flow fifeUrl kiểu mới (lh3.googleusercontent.com/asb/...) — port từ Opzen ───
+// Link không còn chữ ký: tải trực tiếp đều 403/302. Bắt buộc kèm "Authorization: Bearer <access_token của CHÍNH
+// account đã tạo ảnh>" và thêm hậu tố "=s0" để lấy ảnh gốc. Backend tải ảnh bằng token (token KHÔNG gửi xuống
+// frontend), đẩy lên Supabase Storage rồi trả URL công khai cho client.
+const FIFE_MIRROR_MAX_DEFERS = 3; // số lần flow_check trả "processing" để thử tải lại trước khi bỏ cuộc
+const FIFE_FETCH_TIMEOUT_MS = 30000;
+const FIFE_FAIL_MEMORY = new Map();
+
+function cleanAccessToken(token) {
+  return String(token || '').replace(/^Bearer\s+/i, '').trim();
+}
+
+function isUnsignedGoogleFifeUrl(url) {
+  if (!url || typeof url !== 'string') return false;
+  try {
+    const u = new URL(url);
+    if (!/(^|\.)googleusercontent\.com$/i.test(u.hostname)) return false;
+    // Link kiểu cũ có chữ ký trong query vẫn tải thẳng được -> không cần xử lý
+    if (u.search && /(signature|expires|sig=|token=|key=)/i.test(u.search)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Thay/gắn hậu tố tuỳ chọn FIFE ở cuối path (vd "=w512-h286" -> "=s0")
+function buildGoogleFifeVariantUrl(url, suffix) {
+  const str = String(url);
+  const cut = str.search(/[?#]/);
+  const base = cut === -1 ? str : str.slice(0, cut);
+  const tail = cut === -1 ? '' : str.slice(cut);
+  const lastSlash = base.lastIndexOf('/');
+  const head = base.slice(0, lastSlash + 1);
+  const last = base.slice(lastSlash + 1).replace(/=[a-z][a-z0-9-]*$/i, '');
+  return `${head}${last}=${suffix}${tail}`;
+}
+
+function sniffImageContentType(bytes, fallback = 'image/jpeg') {
+  if (!bytes || bytes.length < 12) return fallback;
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (
+    bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+    bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  return fallback;
+}
+
+// Tải ảnh gốc từ fifeUrl kiểu mới bằng access_token rồi mirror lên Supabase (bucket assets). Trả URL hoặc null.
+async function mirrorGoogleFifeImage(env, fifeUrl, accessToken, userId, folder = 'flow_images') {
+  if (!isUnsignedGoogleFifeUrl(fifeUrl)) return null;
+  const token = cleanAccessToken(accessToken);
+  const attempts = [];
+  if (token) {
+    attempts.push({ url: buildGoogleFifeVariantUrl(fifeUrl, 's0'), auth: true });
+    attempts.push({ url: buildGoogleFifeVariantUrl(fifeUrl, 'd'), auth: true });
+  }
+  // Phòng trường hợp link vẫn công khai (không cần token)
+  attempts.push({ url: buildGoogleFifeVariantUrl(fifeUrl, 's0'), auth: false });
+
+  for (const attempt of attempts) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), FIFE_FETCH_TIMEOUT_MS);
+    try {
+      const res = await fetch(attempt.url, {
+        method: 'GET',
+        headers: attempt.auth ? { Authorization: `Bearer ${token}` } : {},
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        console.warn(`[FifeMirror] GET ${attempt.auth ? '(bearer)' : '(public)'} ${attempt.url.slice(0, 80)}... -> ${res.status}`);
+        continue;
+      }
+      const headerType = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (headerType && !headerType.startsWith('image/') && headerType !== 'application/octet-stream') {
+        console.warn(`[FifeMirror] Unexpected content-type: ${headerType}`);
+        continue;
+      }
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (!bytes.length) continue;
+      const contentType = headerType.startsWith('image/') ? headerType : sniffImageContentType(bytes);
+      const ext = contentType.includes('png') ? 'png' : contentType.includes('webp') ? 'webp' : 'jpg';
+      const safeUser = String(userId || 'anonymous').replace(/[^a-zA-Z0-9_-]/g, '');
+      const objectPath = `${safeUser}/${folder}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${ext}`;
+      try {
+        return await uploadBytesToSupabaseStorage(env, 'assets', objectPath, bytes, contentType, 3);
+      } catch (upErr) {
+        console.warn('[FifeMirror] Upload Supabase thất bại:', upErr?.message || upErr);
+      }
+    } catch (e) {
+      console.warn('[FifeMirror] Fetch error:', e?.message || e);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return null;
+}
+
+/**
+ * Dùng trong flow_check: đổi fifeUrl kiểu mới thành URL Supabase tải được.
+ * Trả { url, deferred }: deferred = true nghĩa là nên trả "processing" để client poll lại (thử tải lần sau).
+ */
+async function resolveFlowImageUrlForClient(env, { url, taskKey, accountId, projectId, userId }) {
+  if (!isUnsignedGoogleFifeUrl(url)) return { url, deferred: false };
+
+  const cacheKey = taskKey ? `fife_mirror:${taskKey}` : null;
+  if (cacheKey) {
+    const cached = await kvGetText(env, cacheKey);
+    if (cached) return { url: cached, deferred: false };
+  }
+
+  let accessToken = null;
+  try {
+    let acc = accountId ? await getAccountById(env, accountId) : null;
+    if (!acc && projectId) {
+      const pool = await getAllAccounts(env, true, 'image');
+      acc = pool.find((a) => a.project_id === projectId) || null;
+    }
+    accessToken = acc?.access_token || null;
+    if (!acc) {
+      console.warn(`[FifeMirror] Không tìm thấy account tạo ảnh (acc=${accountId || 'null'}, proj=${projectId || 'null'})`);
+    }
+  } catch (e) {
+    console.warn('[FifeMirror] Load accounts error:', e?.message || e);
+  }
+
+  const mirrored = await mirrorGoogleFifeImage(env, url, accessToken, userId);
+  if (mirrored) {
+    if (cacheKey) await kvPutText(env, cacheKey, mirrored, TTL_24H);
+    return { url: mirrored, deferred: false };
+  }
+
+  // Tải thất bại: cho client poll lại vài lần trước khi trả link gốc (KV nếu có, không thì đếm trong bộ nhớ isolate)
+  if (taskKey) {
+    const failKey = `fife_mirror_fail:${taskKey}`;
+    const hasKv = Boolean(getKv(env));
+    const fails = hasKv
+      ? Number((await kvGetText(env, failKey)) || 0) || 0
+      : FIFE_FAIL_MEMORY.get(failKey) || 0;
+    if (fails < FIFE_MIRROR_MAX_DEFERS) {
+      if (hasKv) await kvPutText(env, failKey, String(fails + 1), TTL_1H);
+      else FIFE_FAIL_MEMORY.set(failKey, fails + 1);
+      return { url, deferred: true };
+    }
+  }
+  console.error(`[FifeMirror] Bỏ cuộc mirror sau ${FIFE_MIRROR_MAX_DEFERS} lần, trả link gốc: ${String(url).slice(0, 80)}...`);
+  return { url, deferred: false };
+}
+
 function normalizeAccountKey(value) {
   return value === undefined || value === null ? null : String(value);
 }
@@ -2984,7 +3135,18 @@ async function handleFlowCreate(request, env, user, body) {
   const immediateUrl = providerResult.imageUrl || null;
   const immediateBase64 = providerResult.base64 || null;
   if (providerResult.status === 'completed' && (immediateUrl || immediateBase64)) {
-    const finalUrl = immediateUrl || (await persistBase64Result(env, user.id, immediateBase64));
+    let resolvedImmediate = immediateUrl;
+    if (resolvedImmediate && isUnsignedGoogleFifeUrl(resolvedImmediate)) {
+      const mirrored = await mirrorGoogleFifeImage(
+        env,
+        resolvedImmediate,
+        usedAccountObj?.access_token,
+        user.id
+      );
+      if (mirrored) resolvedImmediate = mirrored;
+      else if (immediateBase64) resolvedImmediate = null;
+    }
+    const finalUrl = resolvedImmediate || (await persistBase64Result(env, user.id, immediateBase64));
     if (jobId && finalUrl) {
       await updateGenerationJob(env, jobId, { status: 'completed', result_url: finalUrl });
     }
@@ -3096,6 +3258,40 @@ async function handleFlowCheck(request, env, user, body) {
   if (checkResult.status === 'completed') {
     let finalUrl = checkResult.imageUrl || null;
     let encoded = checkResult.base64 || null;
+
+    // fifeUrl kiểu mới (không chữ ký) -> backend tải "=s0" bằng Bearer token của account tạo ảnh rồi mirror lên Supabase
+    let fifeDeferred = false;
+    if (finalUrl && isUnsignedGoogleFifeUrl(finalUrl)) {
+      const mirrorRes = await resolveFlowImageUrlForClient(env, {
+        url: finalUrl,
+        taskKey: taskId,
+        accountId: activeAccountId,
+        projectId: returnProjectId,
+        userId: user.id || taskData?.userId,
+      });
+      if (mirrorRes.url !== finalUrl) {
+        finalUrl = mirrorRes.url;
+      } else if (encoded) {
+        finalUrl = null; // dùng base64 thay cho link bị 403
+      } else if (mirrorRes.deferred) {
+        fifeDeferred = true;
+      }
+    }
+
+    if (fifeDeferred) {
+      return jsonResponse(request, env, {
+        success: true,
+        task_id: taskId,
+        taskId,
+        status: 'processing',
+        code: 'processing',
+        provider: providerName,
+        projectId: returnProjectId,
+        account_id: activeAccountId,
+        accountId: activeAccountId,
+        message: 'Đang tải ảnh gốc...',
+      });
+    }
     // Chỉ có base64 (VD ảnh upscale 2K/4K/8K): upload lên Storage để không trả JSON quá lớn (giống Opzen)
     if (!finalUrl && encoded) {
       const uploaded = await persistBase64Result(env, user.id || taskData?.userId, encoded);
@@ -3406,7 +3602,20 @@ async function handleFlowUpscale(request, env, user, body) {
 
     // Kết quả trả ngay: upload base64 lên Storage rồi trả URL (giống Opzen)
     if (result.status === 'completed' && (result.imageUrl || result.base64)) {
-      const finalUrl = result.imageUrl || (await persistBase64Result(env, user.id, result.base64));
+      let resolvedUrl = result.imageUrl || null;
+      // fifeUrl kiểu mới -> mirror bằng token của đúng account (giống Opzen)
+      if (resolvedUrl && isUnsignedGoogleFifeUrl(resolvedUrl)) {
+        const mirrored = await mirrorGoogleFifeImage(
+          env,
+          resolvedUrl,
+          targetAccount.access_token,
+          user.id,
+          'upscaled'
+        );
+        if (mirrored) resolvedUrl = mirrored;
+        else if (result.base64) resolvedUrl = null;
+      }
+      const finalUrl = resolvedUrl || (await persistBase64Result(env, user.id, result.base64));
       if (jobId && finalUrl) {
         await updateGenerationJob(env, jobId, { status: 'completed', result_url: finalUrl });
       }

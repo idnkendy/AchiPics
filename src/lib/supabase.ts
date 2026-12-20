@@ -407,12 +407,61 @@ export const apiAddCredits = async (userId: string, amount: number, reason?: str
   });
 };
 
+const mapRenderHistoryRow = (row: any): HistoryItem => ({
+  id: String(row.id),
+  jobId: row.job_id || undefined,
+  tool: row.tool,
+  toolName: row.tool,
+  prompt: row.prompt,
+  resultImage: row.result_image,
+  originalImage: row.original_image || undefined,
+  createdAt: row.created_at,
+  isFavorite: Boolean(row.is_favorite),
+  aspectRatio: row.aspect_ratio || '16:9',
+});
+
+// Lịch sử ghi/đọc trực tiếp qua Supabase (RLS: chỉ dữ liệu của chính mình) — không phụ thuộc Express /api/history
+// (trên Cloudflare Pages không có route này nên sẽ trả 404/405).
 export const apiFetchHistory = async (): Promise<HistoryItem[]> => {
+  const client = getSupabaseClient();
+  const session = await getCurrentSession();
+  if (client && session?.user?.id) {
+    const { data, error } = await client
+      .from('render_history')
+      .select('*')
+      .eq('user_id', session.user.id)
+      .order('created_at', { ascending: false })
+      .limit(200);
+    if (!error && Array.isArray(data)) return data.map(mapRenderHistoryRow);
+  }
   const res = await apiRequest<{ ok: boolean; items: HistoryItem[] }>('/api/history');
   return res.items || [];
 };
 
 export const apiSaveHistoryItem = async (item: HistoryItem & { userId?: string }) => {
+  const client = getSupabaseClient();
+  const session = await getCurrentSession();
+  if (client && session?.user?.id) {
+    const isUuid = (v?: string) =>
+      !!v && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+    const { error } = await client.from('render_history').upsert(
+      {
+        id: item.id,
+        user_id: session.user.id,
+        job_id: isUuid(item.jobId) ? item.jobId : null,
+        tool: item.tool,
+        prompt: item.prompt,
+        result_image: item.resultImage,
+        original_image: item.originalImage || null,
+        aspect_ratio: item.aspectRatio || '16:9',
+        is_favorite: Boolean(item.isFavorite),
+        created_at: item.createdAt || new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    );
+    if (error) throw new Error(error.message);
+    return { ok: true, item };
+  }
   return apiRequest<{ ok: boolean; item: HistoryItem }>('/api/history', {
     method: 'POST',
     body: JSON.stringify(item),
@@ -420,6 +469,17 @@ export const apiSaveHistoryItem = async (item: HistoryItem & { userId?: string }
 };
 
 export const apiToggleFavoriteHistory = async (id: string, isFavorite?: boolean) => {
+  const client = getSupabaseClient();
+  const session = await getCurrentSession();
+  if (client && session?.user?.id) {
+    const { error } = await client
+      .from('render_history')
+      .update({ is_favorite: Boolean(isFavorite) })
+      .eq('id', id)
+      .eq('user_id', session.user.id);
+    if (error) throw new Error(error.message);
+    return { ok: true, id, isFavorite: Boolean(isFavorite) };
+  }
   return apiRequest<{ ok: boolean; id: string; isFavorite: boolean }>(`/api/history/${id}/favorite`, {
     method: 'PATCH',
     body: JSON.stringify({ isFavorite }),
@@ -427,6 +487,17 @@ export const apiToggleFavoriteHistory = async (id: string, isFavorite?: boolean)
 };
 
 export const apiDeleteHistoryItem = async (id: string) => {
+  const client = getSupabaseClient();
+  const session = await getCurrentSession();
+  if (client && session?.user?.id) {
+    const { error } = await client
+      .from('render_history')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', session.user.id);
+    if (error) throw new Error(error.message);
+    return { ok: true, deletedId: id };
+  }
   return apiRequest<{ ok: boolean; deletedId: string }>(`/api/history/${id}`, {
     method: 'DELETE',
   });
