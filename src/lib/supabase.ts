@@ -391,6 +391,41 @@ export const onSupabaseAuthStateChange = (
   };
 };
 
+// ─── Hồ sơ & số dư Credits (đọc trực tiếp bảng profiles như Opzen) ─────────────
+export interface OwnProfileRow {
+  credits: number | null;
+  plan: string | null;
+  expiry_date: string | null;
+  phone: string | null;
+  name: string | null;
+  avatar_url: string | null;
+}
+
+/**
+ * Đọc hồ sơ của chính người dùng trực tiếp từ Supabase (RLS: chỉ thấy dòng của mình).
+ * Không phụ thuộc Express `/api/auth/me` (không tồn tại trên Cloudflare Pages).
+ * Trả về null nếu chưa đăng nhập hoặc không đọc được.
+ */
+export const fetchOwnProfile = async (): Promise<OwnProfileRow | null> => {
+  const client = getSupabaseClient();
+  const session = await getCurrentSession();
+  if (client && session?.user?.id) {
+    const { data, error } = await client
+      .from('profiles')
+      .select('credits, plan, expiry_date, phone, name, avatar_url')
+      .eq('id', session.user.id)
+      .maybeSingle();
+    if (!error && data) return data as OwnProfileRow;
+  }
+  // Fallback khi chạy local với Express
+  try {
+    const meRes = await apiRequest<{ ok: boolean; profile?: OwnProfileRow }>('/api/auth/me');
+    return meRes?.profile || null;
+  } catch {
+    return null;
+  }
+};
+
 // ─── Data Sync Operations with api/index.js ──────────────────────────────────
 
 export const apiDeductCredits = async (userId: string, amount: number, action?: string) => {

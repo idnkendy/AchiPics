@@ -19,6 +19,7 @@ import {
   apiToggleFavoriteHistory,
   apiDeleteHistoryItem,
   apiRequest,
+  fetchOwnProfile,
 } from '../lib/supabase';
 
 export const PROTECTED_ROUTES = new Set(['/image', '/history', '/profile']);
@@ -191,19 +192,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // Sync credits / plan / profile from the backend after any sign-in
+  // Sync credits / plan / profile trực tiếp từ bảng profiles (giống Opzen) sau khi đăng nhập
   const syncProfileFromBackend = async () => {
     try {
-      const meRes = await apiRequest<{ ok: boolean; profile?: any }>('/api/auth/me');
-      const p = meRes?.profile;
-      if (p) {
+      const p = await fetchOwnProfile();
+      if (p && userLoggedInRef.current) {
         setUser((prev) => ({
           ...prev,
-          credits: p.credits ?? prev.credits,
+          credits: typeof p.credits === 'number' ? p.credits : prev.credits,
           plan: (p.plan as UserProfileData['plan']) || prev.plan,
           expiryDate: p.expiry_date || prev.expiryDate,
           phone: p.phone || prev.phone,
           name: p.name || prev.name,
+          avatarUrl: p.avatar_url || prev.avatarUrl,
         }));
       }
     } catch {
@@ -271,13 +272,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             'KTS ArchiPics';
 
           try {
-            const meRes = await apiRequest<{ ok: boolean; profile?: any }>('/api/auth/me');
-            if (meRes?.profile) {
-              syncedCredits = meRes.profile.credits ?? 60;
-              syncedPlan = (meRes.profile.plan as UserProfileData['plan']) || 'Free';
-              syncedExpiry = meRes.profile.expiry_date || 'Không giới hạn';
-              syncedPhone = meRes.profile.phone || syncedPhone;
-              syncedName = meRes.profile.name || syncedName;
+            const profile = await fetchOwnProfile();
+            if (profile) {
+              syncedCredits = typeof profile.credits === 'number' ? profile.credits : 60;
+              syncedPlan = (profile.plan as UserProfileData['plan']) || 'Free';
+              syncedExpiry = profile.expiry_date || 'Không giới hạn';
+              syncedPhone = profile.phone || syncedPhone;
+              syncedName = profile.name || syncedName;
             }
           } catch {
             // Fallback to default values
@@ -326,16 +327,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           email: authUser.email || '',
           phone: authUser.user_metadata?.phone || prev.phone || '',
           avatarUrl: authUser.user_metadata?.avatar_url,
-          credits: prev.isLoggedIn ? prev.credits : 60,
+          // Giá trị tạm trước khi đọc DB: không hiển thị số '60' giả cho tài khoản cũ
+          credits: prev.isLoggedIn ? prev.credits : 0,
           plan: prev.isLoggedIn ? prev.plan : 'Free',
           expiryDate: prev.isLoggedIn ? prev.expiryDate : 'Không giới hạn',
           isLoggedIn: true,
           provider: authUser.app_metadata?.provider || 'supabase',
         }));
 
+        // Mỗi lần có phiên (đăng nhập mới hoặc refresh token) đều đọc lại số dư thật từ DB
+        syncProfileFromBackend();
         if (isFreshSignIn) {
-          // Fresh sign-in from AuthPage: pull real credits/plan and history from DB
-          syncProfileFromBackend();
           refreshHistory();
         }
 
@@ -358,6 +360,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       isMounted = false;
       unsubscribe();
+    };
+  }, []);
+
+  // Đọc lại số dư khi người dùng quay lại tab (VD: vừa nạp tiền / dùng ở tab khác)
+  useEffect(() => {
+    const handleFocus = () => {
+      if (userLoggedInRef.current) syncProfileFromBackend();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') handleFocus();
+    };
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
 
