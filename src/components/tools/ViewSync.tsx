@@ -13,8 +13,8 @@ export const ViewSync: React.FC = () => {
   return (
     <StudioWorkspace
       toolId="viewsync"
-      toolName="ViewSync Đa Góc Nhìn"
-      dashboardTitle="Chọn chế độ ViewSync AI"
+      toolName="Đồng bộ view"
+      dashboardTitle="Chọn chế độ Đồng bộ view"
       dashboardSubtitle="Giữ nguyên 100% hình khối, ngôn ngữ thiết kế và vật liệu công trình khi xoay camera sang các góc nhìn khác nhau"
       modes={[
         {
@@ -140,8 +140,9 @@ export const ViewSync: React.FC = () => {
           ],
         },
       ]}
-      comparatorBeforeLabel="GÓC MỚI AI"
-      comparatorAfterLabel="ẢNH NEO GỐC"
+      comparatorBeforeLabel="AI"
+      comparatorAfterLabel="GỐC"
+      generateLabel="Tạo góc nhìn"
       emptyHintText="Tải ảnh góc chuẩn ở Bước 1, chọn góc máy đích và số lượng biến thể rồi bấm BẮT ĐẦU RENDER."
       guideTitle="Hướng dẫn ViewSync Đồng Bộ Góc Nhìn"
       guideSteps={[

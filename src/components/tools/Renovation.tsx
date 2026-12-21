@@ -7,154 +7,100 @@ import { DEMO_IMAGES } from '../../data/demoImages';
 const renoFacadeImg = DEMO_IMAGES.renovationFacade;
 const modeInteriorImg = DEMO_IMAGES.modeInterior;
 const modeLandscapeImg = DEMO_IMAGES.modeLandscape;
-const modeArchImg = DEMO_IMAGES.modeArchitecture;
+
+// Prompt mặc định theo từng chế độ — lấy đúng bản tiếng Việt của Opzen (Renovation.tsx)
+const RENO_DEFAULT_PROMPTS: Record<string, string> = {
+  interior: 'Cải tạo không gian nội thất này theo phong cách hiện đại, tone màu ấm.',
+  exterior: 'Cải tạo mặt tiền công trình theo phong cách tối giản, sử dụng vật liệu gỗ và kính.',
+  landscape: 'Cải tạo sân vườn hiện trạng thành khu vườn nhiệt đới với nhiều cây xanh và hồ nước.',
+  spatial: 'Sắp xếp lại bố cục không gian để tối ưu hóa diện tích sử dụng và ánh sáng tự nhiên.',
+};
 
 export const Renovation: React.FC = () => {
   return (
     <StudioWorkspace
       toolId="renovation"
-      toolName="Cải Tạo Không Gian AI"
-      dashboardTitle="Chọn chế độ Cải Tạo AI"
-      dashboardSubtitle="Giữ nguyên khung kết cấu hiện trạng, tái thiết toàn bộ vật liệu mặt tiền, nội thất và cảnh quan theo phong cách mới"
+      toolName="Cải Tạo AI"
+      dashboardTitle="Bạn muốn Cải tạo không gian nào?"
+      dashboardSubtitle="Chọn chế độ cải tạo để AI tập trung tối ưu hóa các thành phần không gian phù hợp."
       modes={[
         {
-          id: 'facade',
-          title: 'Cải tạo Mặt tiền',
-          desc: 'Thay áo mới cho mặt đứng nhà phố, biệt thự cũ bằng lam gỗ, đá tự nhiên và kính.',
-          icon: 'home_work',
-          image: renoFacadeImg,
-        },
-        {
-          id: 'living',
-          title: 'Cải tạo Phòng khách',
-          desc: 'Làm mới tường, trần, sàn và đồ nội thất phòng khách mà không thay đổi kết cấu.',
-          icon: 'weekend',
+          id: 'interior',
+          title: 'Cải tạo Nội thất',
+          desc: 'Nâng cấp, thay đổi phong cách và vật liệu cho không gian bên trong.',
+          icon: 'chair',
           image: modeInteriorImg,
         },
         {
-          id: 'kitchen',
-          title: 'Cải tạo Phòng bếp',
-          desc: 'Thiết kế lại hệ tủ bếp, bàn đảo đá và ánh sáng hiện đại từ ảnh phòng cũ.',
-          icon: 'countertops',
-          image: DEMO_IMAGES.kitchenModern,
+          id: 'exterior',
+          title: 'Cải tạo Ngoại thất',
+          desc: 'Làm mới mặt tiền, thay đổi hình khối và vật liệu kiến trúc bên ngoài.',
+          icon: 'apartment',
+          image: renoFacadeImg,
         },
         {
-          id: 'garden',
+          id: 'landscape',
           title: 'Cải tạo Sân vườn',
-          desc: 'Biến khoảng sân trống hoặc ban công cũ thành khu vườn nghỉ dưỡng xanh mát.',
-          icon: 'yard',
+          desc: 'Quy hoạch lại cảnh quan, thêm cây xanh và tiểu cảnh ngoài trời.',
+          icon: 'park',
           image: modeLandscapeImg,
         },
+        {
+          id: 'spatial',
+          title: 'Thiết kế không gian thực tế',
+          desc: 'Sắp xếp lại công năng và bố cục không gian dựa trên ảnh hiện trạng.',
+          icon: 'architecture',
+          image: DEMO_IMAGES.kitchenModern,
+        },
       ]}
-      uploadTitle="1. Tải ảnh hiện trạng công trình"
-      uploadDragText="Kéo thả ảnh hiện trạng cần cải tạo"
+      uploadTitle="1. Tải Lên Ảnh Hiện Trạng"
+      uploadDragText="Tải ảnh không gian hiện trạng"
       uploadFormatsText="Ảnh chụp điện thoại, hiện trạng nhà cũ hoặc ảnh flycam"
       samples={[
         { title: 'Hiện trạng mặt tiền nhà phố cũ', image: ARCH_ASSETS.renovationBefore },
         { title: 'Hiện trạng phòng khách xuống cấp', image: DEMO_IMAGES.renoLivingBefore },
         { title: 'Sân sau bỏ trống chưa cải tạo', image: DEMO_IMAGES.renoYardBefore },
-        { title: 'Mặt tiền nhiệt đới (tham chiếu sau cải tạo)', image: renoFacadeImg },
       ]}
-      promptTitle="2. Mô tả phương án cải tạo"
-      promptPlaceholder="Ví dụ: Giữ nguyên vị trí cột và sàn tầng, ốp mới lam gỗ nhựa ngoài trời kết hợp đá travertine sáng, thêm ban công cây xanh và đèn hắt tường..."
-      defaultPrompt="Cải tạo mặt tiền theo phong cách Tropical Modern, giữ nguyên khung kết cấu tầng, ốp hệ lam gỗ nhựa ấm kết hợp đá travertine tự nhiên, cửa kính hộp viền đen và cây xanh ban công"
+      promptTitle="2. Chi tiết yêu cầu"
+      promptPlaceholder="Mô tả chi tiết những thay đổi bạn muốn..."
+      defaultPrompt={RENO_DEFAULT_PROMPTS.interior}
+      defaultPromptByMode={RENO_DEFAULT_PROMPTS}
       autoPromptsByMode={{
-        facade: [
-          'Cải tạo mặt tiền nhà phố 3 tầng phong cách Tropical Modern, giữ nguyên hệ dầm cột, bọc mới lam gỗ chắn nắng và đá travertine, ban công cây xanh rủ tầng, ánh đèn nội thất ấm áp lúc chạng vạng',
+        interior: [
+          'Cải tạo phòng khách cũ sang phong cách Japandi ấm áp, sàn gỗ sồi sáng, vách TV ốp đá tự nhiên kết hợp nan gỗ, sofa boucle bo cong và rèm voan đón nắng',
+          'Cải tạo khu bếp cũ thành bếp đảo hiện đại, tủ bếp cánh phẳng vân gỗ óc chó, mặt đá thạch anh vân mây và hệ đèn thả tinh tế',
+        ],
+        exterior: [
+          'Cải tạo mặt tiền nhà phố 3 tầng phong cách Tropical Modern, giữ nguyên hệ dầm cột, bọc mới lam gỗ chắn nắng và đá travertine, ban công cây xanh rủ tầng',
           'Làm mới mặt đứng công trình theo hướng tối giản hiện đại, sơn hiệu ứng bê tông mài, bổ sung hệ kính trượt tràn viền và đèn rọi cột kiến trúc',
         ],
-        living: [
-          'Cải tạo phòng khách cũ sang phong cách Japandi ấm áp, sàn gỗ sồi sáng, vách TV ốp đá tự nhiên kết hợp nan gỗ, sofa boucle bo cong và rèm voan đón nắng',
-          'Nâng cấp phòng khách hiện đại với trần giật cấp tối giản, đèn khe LED 3000K và nội thất trung tính sang trọng',
-        ],
-        kitchen: [
-          'Cải tạo khu bếp cũ thành bếp đảo hiện đại, tủ bếp cánh phẳng phủ laminate vân gỗ óc chó, mặt đá thạch anh vân mây và hệ đèn thả tinh tế',
-          'Bếp mở liên thông phòng ăn phong cách tối giản Bắc Âu, gạch thẻ trắng mờ kết hợp kệ gỗ mở và ánh sáng tự nhiên',
-        ],
-        garden: [
+        landscape: [
           'Cải tạo sân trước trống trải thành vườn nhiệt đới thư giãn, lát đá bazan xen cỏ Nhật, hồ nước nhỏ và đèn chiếu sáng cảnh quan ban đêm',
           'Nâng cấp sân thượng thành khu lounge ngoài trời có giàn pergola gỗ, ghế mây và bồn cây xanh bao quanh',
         ],
+        spatial: [
+          'Mở thông phòng khách và bếp thành không gian liên hoàn, bố trí lại sofa hướng ra cửa sổ lớn để tận dụng ánh sáng tự nhiên',
+          'Bố trí lại phòng ngủ nhỏ: giường sát tường, tủ âm tường kịch trần và góc làm việc cạnh cửa sổ để tối ưu diện tích',
+        ],
       }}
-      optionGroups={[
-        {
-          key: 'renovationLevel',
-          label: 'Mức độ can thiệp',
-          defaultValue: 'Đổi mới toàn diện',
-          options: [
-            { value: 'Đổi mới toàn diện', label: 'Đổi mới vật liệu toàn diện' },
-            { value: 'Cải tạo nhẹ', label: 'Cải tạo nhẹ (Sơn & Cây xanh)' },
-            { value: 'Mở rộng hệ kính', label: 'Thay tường bằng hệ kính lớn' },
-          ],
-        },
-        {
-          key: 'targetStyle',
-          label: 'Phong cách đích',
-          defaultValue: 'Tropical Modern',
-          options: [
-            { value: 'Tropical Modern', label: 'Hiện đại Nhiệt đới' },
-            { value: 'Modern Minimalist', label: 'Tối giản sang trọng' },
-            { value: 'Indochine Heritage', label: 'Đông Dương tinh tế' },
-            { value: 'Japandi', label: 'Japandi ấm cúng' },
-          ],
-        },
-        {
-          key: 'material',
-          label: 'Vật liệu chủ đạo',
-          defaultValue: 'Lam gỗ & Đá tự nhiên',
-          options: [
-            { value: 'Lam gỗ & Đá tự nhiên', label: 'Lam gỗ + Đá tự nhiên' },
-            { value: 'Bê tông mài & Kính', label: 'Bê tông mài + Kính Low-E' },
-            { value: 'Gạch bông gió & Thép', label: 'Gạch thông gió + Thép đen' },
-          ],
-        },
-        {
-          key: 'lighting',
-          label: 'Ánh sáng & Thời điểm',
-          defaultValue: 'Hoàng hôn đèn ấm',
-          options: [
-            { value: 'Hoàng hôn đèn ấm', label: 'Hoàng hôn bật đèn ấm' },
-            { value: 'Ban ngày nắng nhẹ', label: 'Ban ngày nắng dịu' },
-            { value: 'Buổi tối kiến trúc', label: 'Ban đêm rọi đèn ngoại thất' },
-          ],
-        },
-        {
-          key: 'greenery',
-          label: 'Mảng xanh bổ sung',
-          defaultValue: 'Vừa phải tự nhiên',
-          options: [
-            { value: 'Vừa phải tự nhiên', label: 'Vừa phải hài hòa' },
-            { value: 'Phủ xanh đa tầng', label: 'Vườn treo đa tầng rủ' },
-            { value: 'Tối giản điểm nhấn', label: 'Ít cây nhấn kiến trúc' },
-          ],
-        },
-        {
-          key: 'preservation',
-          label: 'Giữ nguyên kết cấu',
-          defaultValue: 'Cao (85%)',
-          options: [
-            { value: 'Cao (85%)', label: 'Giữ chặt khung gốc (85%)' },
-            { value: 'Cân bằng (65%)', label: 'Linh hoạt hình khối (65%)' },
-            { value: 'Sáng tạo mạnh (45%)', label: 'Tái thiết mạnh mẽ (45%)' },
-          ],
-        },
-      ]}
-      comparatorBeforeLabel="SAU CẢI TẠO"
-      comparatorAfterLabel="HIỆN TRẠNG"
-      emptyHintText="Tải ảnh hiện trạng công trình ở Bước 1, chọn phong cách mới rồi bấm BẮT ĐẦU RENDER để xem phương án cải tạo."
-      guideTitle="Hướng dẫn Cải Tạo Công Trình AI"
+      optionGroups={[]}
+      generateLabel="Tạo Phương Án Cải Tạo"
+      comparatorBeforeLabel="AI"
+      comparatorAfterLabel="GỐC"
+      emptyHintText="Dành cho người dùng mới — tải ảnh hiện trạng ở Bước 1, mô tả thay đổi rồi bấm Tạo Phương Án Cải Tạo."
+      guideTitle="Hướng dẫn Cải Tạo AI"
       guideSteps={[
         {
           title: 'Tải ảnh hiện trạng',
           desc: 'Chụp chính diện hoặc góc nghiêng rõ ràng mặt tiền hay không gian nội thất cũ cần cải tạo.',
         },
         {
-          title: 'Chọn mức độ & vật liệu',
-          desc: 'Điều chỉnh mức giữ nguyên kết cấu, vật liệu ốp mới và phong cách kiến trúc đích ở Bước 3.',
+          title: 'Mô tả yêu cầu',
+          desc: 'Ghi rõ phong cách, vật liệu và những gì cần giữ nguyên. Có thể thêm ảnh tham chiếu phong cách.',
         },
         {
           title: 'Đối chiếu Trước / Sau',
-          desc: 'Kéo thanh trượt SAU CẢI TẠO / HIỆN TRẠNG trực tiếp trên ảnh kết quả để thuyết trình khách hàng.',
+          desc: 'Kéo thanh trượt AI / GỐC trực tiếp trên ảnh kết quả để thuyết trình khách hàng.',
         },
       ]}
       downloadPrefix="ACHIPICS_RENOVATION"

@@ -14,9 +14,16 @@ import {
 import { BeforeAfterSlider } from '../common/BeforeAfterSlider';
 import { ImageZoomModal } from '../common/ImageZoomModal';
 import { NanoModelPicker, useNanoBananaVersion } from '../common/NanoModelPicker';
-import { OptionSelector, StudioModeCard, StudioOptionGroup } from './StudioWorkspace';
+import { OptionSelector, StudioModeCard } from './StudioWorkspace';
 
 import { DEMO_IMAGES } from '../../data/demoImages';
+import { detectClosestAspectRatio } from '../../lib/imageAspect';
+import {
+  RENDER_DEFAULT_PROMPTS,
+  RENDER_OPTION_GROUPS,
+  RENDER_PROMPT_WORDS as W,
+  RenderModeId,
+} from '../../data/renderOptions';
 
 const modeArchImg = DEMO_IMAGES.modeArchitecture;
 const modeInteriorImg = DEMO_IMAGES.modeInterior;
@@ -44,17 +51,51 @@ const AUTO_PROMPTS_BY_MODE: Record<string, string[]> = {
   ],
 };
 
+// Chỉ gồm ảnh ĐẦU VÀO (phác thảo / bản vẽ / hiện trạng), không dùng ảnh đã render sẵn
 const SAMPLES = [
   { title: 'Phác thảo tay biệt thự hồ bơi', image: ARCH_ASSETS.sketchInput },
   { title: 'Bản vẽ mặt đứng kỹ thuật', image: DEMO_IMAGES.elevationDrawing },
   { title: 'Hiện trạng mặt tiền nhà phố', image: ARCH_ASSETS.renovationBefore },
-  { title: 'Phối cảnh biệt thự hồ bơi', image: modeArchImg },
-  { title: 'Nội thất phòng khách Japandi', image: modeInteriorImg },
-  { title: 'Cảnh quan sân vườn resort', image: modeLandscapeImg },
 ];
 
+const emptyOptionValues = (mode: RenderModeId): Record<string, string> => {
+  const v: Record<string, string> = {};
+  RENDER_OPTION_GROUPS[mode].forEach((g) => {
+    v[g.key] = 'none';
+  });
+  return v;
+};
+
+/** Dựng lại prompt hiển thị theo chế độ + tùy chọn (port từ syncPrompt của Opzen). */
+const buildModePrompt = (mode: RenderModeId, values: Record<string, string>): string => {
+  const label = (key: string) => {
+    const val = values[key];
+    if (!val || val === 'none') return '';
+    const group = RENDER_OPTION_GROUPS[mode].find((g) => g.key === key);
+    return (group?.options.find((o) => o.value === val)?.label || '').toLowerCase();
+  };
+
+  let base = RENDER_DEFAULT_PROMPTS[mode];
+  if (mode === 'architecture' && label('buildingType')) base += `, ${label('buildingType')}`;
+  if (mode === 'interior' && label('roomType')) base += `, ${label('roomType')}`;
+  if (mode === 'urban' && label('viewType')) base += ` ${W.with} ${label('viewType')}`;
+  if (mode === 'landscape' && label('gardenStyle')) base += ` ${W.style} ${label('gardenStyle')}`;
+
+  const details: string[] = [];
+  if (label('style')) details.push(`${W.style} ${label('style')}`);
+  if (mode !== 'urban' && label('viewType')) details.push(`${W.view} ${label('viewType')}`);
+  if (mode === 'architecture' && label('context')) details.push(`${W.inContext} ${label('context')}`);
+  if (label('lighting')) details.push(`${W.lighting} ${label('lighting')}`);
+  if (mode === 'architecture' && label('weather')) details.push(`${W.weather} ${label('weather')}`);
+  if (mode === 'interior' && label('colorPalette')) details.push(`${W.colorPalette} ${label('colorPalette')}`);
+  if (mode === 'urban' && label('density')) details.push(`${W.density} ${label('density')}`);
+  if (mode === 'landscape' && label('features')) details.push(`${W.featuring} ${label('features')}`);
+  if (details.length > 0) base += `, ${details.join(', ')}`;
+  return base;
+};
+
 export const ImageGenerator: React.FC = () => {
-  const { t, setActiveRoute, pendingPrompt, setPendingPrompt } = useApp();
+  const { t, pendingPrompt, setPendingPrompt, setActiveRoute, historyList, toggleFavorite } = useApp();
   const {
     isGenerating,
     slots,
@@ -62,9 +103,11 @@ export const ImageGenerator: React.FC = () => {
     timerNotice,
     refundSummary,
     errorBanner,
+    errorIsCredits,
     setErrorBanner,
     startGeneration,
     cancelGeneration,
+    resetResults,
   } = useImageGeneration();
 
   const modes: StudioModeCard[] = [
@@ -98,103 +141,26 @@ export const ImageGenerator: React.FC = () => {
     },
   ];
 
-  const optionGroups: StudioOptionGroup[] = [
-    {
-      key: 'style',
-      label: t('styleLabel'),
-      defaultValue: 'Modern Minimalist',
-      options: [
-        { value: 'Modern Minimalist', label: 'Hiện đại tối giản' },
-        { value: 'Japandi', label: 'Japandi Zen' },
-        { value: 'Indochine', label: 'Đông Dương' },
-        { value: 'Tropical Modern', label: 'Nhiệt đới hiện đại' },
-        { value: 'Neoclassical', label: 'Tân cổ điển' },
-        { value: 'Brutalism', label: 'Bê tông thô mộc' },
-      ],
-    },
-    {
-      key: 'buildingType',
-      label: t('buildingTypeLabel'),
-      defaultValue: 'Biệt thự đơn lập',
-      options: [
-        { value: 'Biệt thự đơn lập', label: 'Biệt thự đơn lập' },
-        { value: 'Nhà phố mặt tiền', label: 'Nhà phố / Shophouse' },
-        { value: 'Căn hộ Penthouse', label: 'Căn hộ Penthouse' },
-        { value: 'Tòa nhà văn phòng', label: 'Cao ốc thương mại' },
-        { value: 'Khu nghỉ dưỡng Resort', label: 'Resort / Bungalow' },
-      ],
-    },
-    {
-      key: 'lighting',
-      label: t('lightingLabel'),
-      defaultValue: 'Hoàng hôn (Golden Hour)',
-      options: [
-        { value: 'Hoàng hôn (Golden Hour)', label: 'Hoàng hôn ấm áp' },
-        { value: 'Ban ngày tự nhiên', label: 'Nắng sớm trong trẻo' },
-        { value: 'Đèn ấm ban đêm', label: 'Ban đêm đèn ấm' },
-        { value: 'Ánh sáng khuếch tán', label: 'Khuếch tán dịu nhẹ' },
-      ],
-    },
-    {
-      key: 'weather',
-      label: t('weatherLabel'),
-      defaultValue: 'Trời quang mây',
-      options: [
-        { value: 'Trời quang mây', label: 'Trời quang mây' },
-        { value: 'Mưa nhẹ phản chiếu', label: 'Mưa ướt phản chiếu' },
-        { value: 'Sương mù ban mai', label: 'Sương mù ban mai' },
-        { value: 'Nắng hè nhiệt đới', label: 'Nắng hè rực rỡ' },
-      ],
-    },
-    {
-      key: 'context',
-      label: t('contextLabel'),
-      defaultValue: 'Khu đô thị sinh thái',
-      options: [
-        { value: 'Khu đô thị sinh thái', label: 'Đô thị sinh thái' },
-        { value: 'Ven biển nhiệt đới', label: 'Ven biển nhiệt đới' },
-        { value: 'Đồi thông Đà Lạt', label: 'Đồi thông cao nguyên' },
-        { value: 'Trung tâm phố thị', label: 'Phố thị sầm uất' },
-      ],
-    },
-    {
-      key: 'cameraAngle',
-      label: 'Góc máy',
-      defaultValue: 'Góc phối cảnh 3/4',
-      options: [
-        { value: 'Góc phối cảnh 3/4', label: 'Phối cảnh 3/4' },
-        { value: 'Góc chính diện', label: 'Chính diện cân đối' },
-        { value: 'Góc nhìn tầm mắt', label: 'Tầm mắt người đi' },
-        { value: 'Flycam từ trên cao', label: 'Flycam toàn cảnh' },
-      ],
-    },
-  ];
-
-  const [selectedMode, setSelectedMode] = useState<string | null>(null);
+  const [selectedMode, setSelectedMode] = useState<RenderModeId | null>(null);
   const [isModeDropdownOpen, setIsModeDropdownOpen] = useState(false);
   const modeDropdownRef = useRef<HTMLDivElement>(null);
 
-  const [uploadedImage, setUploadedImage] = useState<string | null>(null);
+  const [uploadedImage, setUploadedImageState] = useState<string | null>(null);
   const [refImages, setRefImages] = useState<string[]>([]);
   const sourceInputRef = useRef<HTMLInputElement>(null);
 
-  const [optionValues, setOptionValues] = useState<Record<string, string>>(() => {
-    const initial: Record<string, string> = {};
-    optionGroups.forEach((g) => {
-      initial[g.key] = g.defaultValue;
-    });
-    return initial;
-  });
+  const [optionValues, setOptionValues] = useState<Record<string, string>>(() =>
+    emptyOptionValues('architecture')
+  );
 
   const [aspectRatio, setAspectRatio] = useState<string>('16:9');
   const [modelType, setModelType] = useState<ModelKind>('image');
-  const [resolution, setResolution] = useState<ImageResolution>('2K');
+  const [resolution, setResolution] = useState<ImageResolution>('1K');
   const nbVersion = useNanoBananaVersion();
   const [gptMode, setGptMode] = useState<GptMode>('low');
-  const [imageCount, setImageCount] = useState<number>(2);
-  const [prompt, setPrompt] = useState<string>(
-    'Biệt thự hiện đại 3 tầng, cấu trúc cantilever vươn dài, tường ốp gỗ sồi thermo và kính tràn viền, bể bơi vô cực phản chiếu ánh đèn hoàng hôn, cảnh quan nhiệt đới tối giản'
-  );
+  const [imageCount, setImageCount] = useState<number>(1);
+  const [prompt, setPrompt] = useState<string>(RENDER_DEFAULT_PROMPTS.architecture);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
 
   const [selectedResultIndex, setSelectedResultIndex] = useState<number>(0);
   const [isZoomOpen, setIsZoomOpen] = useState<boolean>(false);
@@ -237,9 +203,58 @@ export const ImageGenerator: React.FC = () => {
   });
 
   const activeModeMeta = modes.find((m) => m.id === selectedMode) || modes[0];
+  const currentMode: RenderModeId = selectedMode || 'architecture';
+  const optionGroups = RENDER_OPTION_GROUPS[currentMode];
   const completedCount = slots.filter((s) => s.status === 'completed').length;
+  const batchTotal = slots.length || imageCount;
   const currentResultImage = progressiveUrls[selectedResultIndex] || '';
   const activeSlotForDisplay = slots.find((s) => s.imageUrl === currentResultImage) || null;
+  const failedSlots = slots.filter((s) => s.status === 'failed' && s.error);
+
+  // Yêu thích: đồng bộ với item Lịch sử của ảnh đang xem (giống QuickFavorite của Opzen)
+  const currentHistoryItem = activeSlotForDisplay?.jobId
+    ? historyList.find((h) => h.id === `render_${currentMode}-${activeSlotForDisplay.jobId}`) || null
+    : null;
+
+  /** Chọn chế độ: reset tùy chọn về Mặc định, đặt prompt mặc định của chế độ và xóa kết quả cũ. */
+  const handleSelectMode = (mode: RenderModeId) => {
+    const values = emptyOptionValues(mode);
+    setOptionValues(values);
+    setPrompt(buildModePrompt(mode, values));
+    resetResults();
+    setSelectedResultIndex(0);
+    setSelectedMode(mode);
+  };
+
+  const handleOptionChange = (key: string, val: string) => {
+    const next = { ...optionValues, [key]: val };
+    setOptionValues(next);
+    // Giống Opzen: đổi tùy chọn sẽ viết lại prompt hiển thị để người dùng thấy chính xác nội dung gửi đi
+    setPrompt(buildModePrompt(currentMode, next));
+  };
+
+  const setUploadedImage = (img: string | null) => {
+    if (img !== uploadedImage) {
+      resetResults();
+      setSelectedResultIndex(0);
+    }
+    setUploadedImageState(img);
+    if (img) {
+      detectClosestAspectRatio(img).then((r) => {
+        if (r) setAspectRatio(r);
+      });
+    }
+  };
+
+  const handleCopyPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setCopiedPrompt(true);
+      window.setTimeout(() => setCopiedPrompt(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -265,30 +280,32 @@ export const ImageGenerator: React.FC = () => {
   };
 
   const handleAutoPrompt = () => {
-    const list = AUTO_PROMPTS_BY_MODE[selectedMode || 'architecture'] || AUTO_PROMPTS_BY_MODE.architecture;
+    const list = AUTO_PROMPTS_BY_MODE[currentMode] || AUTO_PROMPTS_BY_MODE.architecture;
     const picked = list[Math.floor(Math.random() * list.length)];
     setPrompt(picked);
   };
 
+  /** Bọc prompt theo chế độ giống Opzen (arch / interior có system prompt riêng). */
   const buildComposedPrompt = () => {
-    const details = [
-      optionValues.style && `Phong cách: ${optionValues.style}`,
-      optionValues.buildingType && `Loại công trình: ${optionValues.buildingType}`,
-      optionValues.lighting && `Ánh sáng: ${optionValues.lighting}`,
-      optionValues.weather && `Thời tiết: ${optionValues.weather}`,
-      optionValues.context && `Bối cảnh: ${optionValues.context}`,
-      optionValues.cameraAngle && `Góc máy: ${optionValues.cameraAngle}`,
-    ]
-      .filter(Boolean)
-      .join(', ');
-
-    return `${prompt.trim()}. ${details}.`;
+    const p = prompt.trim();
+    if (currentMode === 'architecture') {
+      return `You are a professional architectural renderer. ${p}, photorealistic, high detail.`;
+    }
+    if (currentMode === 'interior') {
+      return `You are a professional interior designer. Adapt the composition of the interior scene from the source image to fit this new frame. Do not add black bars or letterbox. The main creative instruction is: ${p}. Make it photorealistic interior design.`;
+    }
+    return p;
   };
 
   const handleGenerate = async () => {
+    if (!prompt.trim()) {
+      setErrorBanner('Vui lòng nhập mô tả Prompt ở Bước 2.');
+      return;
+    }
     setSelectedResultIndex(0);
+    const styleVal = optionValues.style && optionValues.style !== 'none' ? optionValues.style : undefined;
     await startGeneration({
-      toolId: `render_${selectedMode || 'architecture'}`,
+      toolId: `render_${currentMode}`,
       toolName: `Tạo Ảnh AI (${activeModeMeta.title})`,
       prompt: buildComposedPrompt(),
       modelType,
@@ -299,7 +316,7 @@ export const ImageGenerator: React.FC = () => {
       imageModel: 'GEM_PIX_2',
       sourceImage: uploadedImage,
       referenceImages: refImages,
-      styleLabel: optionValues.style,
+      styleLabel: styleVal,
     });
   };
 
@@ -338,7 +355,7 @@ export const ImageGenerator: React.FC = () => {
             <button
               key={card.id}
               type="button"
-              onClick={() => setSelectedMode(card.id)}
+              onClick={() => handleSelectMode(card.id as RenderModeId)}
               className="group relative h-80 md:h-88 rounded-3xl overflow-hidden border border-[#D8DEE8] dark:border-[#293244] hover:border-[#C2AC84] text-left cursor-pointer shadow-md transition-all duration-300 hover:-translate-y-1"
             >
               <img
@@ -425,7 +442,7 @@ export const ImageGenerator: React.FC = () => {
                       key={card.id}
                       type="button"
                       onClick={() => {
-                        setSelectedMode(card.id);
+                        if (card.id !== selectedMode) handleSelectMode(card.id as RenderModeId);
                         setIsModeDropdownOpen(false);
                       }}
                       className={`w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-xs transition-colors cursor-pointer ${
@@ -475,7 +492,11 @@ export const ImageGenerator: React.FC = () => {
             {uploadedImage ? (
               <div className="relative max-w-[240px] aspect-video rounded-2xl border border-[#C2AC84] overflow-hidden bg-[#12161F] group">
                 <img src={uploadedImage} alt="Ảnh gốc" className="w-full h-full object-cover" />
-                <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 p-2">
+                <div
+                  className={`absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity items-center justify-center gap-2 p-2 ${
+                    isGenerating ? 'hidden' : 'flex'
+                  }`}
+                >
                   <button
                     type="button"
                     onClick={() => sourceInputRef.current?.click()}
@@ -536,7 +557,8 @@ export const ImageGenerator: React.FC = () => {
             <button
               type="button"
               onClick={handleAutoPrompt}
-              className="w-full mt-2.5 py-2.5 px-4 bg-[#242D3E] hover:bg-[#1B2230] dark:bg-[#232B3D] dark:hover:bg-[#2C364D] text-[#F4F5F7] dark:text-[#E6E8EE] border border-transparent dark:border-[#323D54] rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              disabled={isGenerating}
+              className="disabled:opacity-50 disabled:cursor-not-allowed w-full mt-2.5 py-2.5 px-4 bg-[#242D3E] hover:bg-[#1B2230] dark:bg-[#232B3D] dark:hover:bg-[#2C364D] text-[#F4F5F7] dark:text-[#E6E8EE] border border-transparent dark:border-[#323D54] rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <span className="material-symbols-outlined text-[16px] text-[#DFCCA6]">auto_fix_high</span>
               <span>{t('autoPromptBtn')}</span>
@@ -554,12 +576,7 @@ export const ImageGenerator: React.FC = () => {
                   key={group.key}
                   label={group.label}
                   value={optionValues[group.key] || group.defaultValue}
-                  onChange={(val) =>
-                    setOptionValues((prev) => ({
-                      ...prev,
-                      [group.key]: val,
-                    }))
-                  }
+                  onChange={(val) => handleOptionChange(group.key, val)}
                   options={group.options}
                 />
               ))}
@@ -672,13 +689,15 @@ export const ImageGenerator: React.FC = () => {
             <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300 flex items-center justify-between gap-2">
               <span>{errorBanner}</span>
               <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setActiveRoute('/pricing')}
-                  className="px-2.5 py-1 rounded-lg bg-[#242D3E] text-[#F8F6F1] dark:bg-[#C2AC84] dark:text-[#141821] font-bold cursor-pointer"
-                >
-                  Nạp xu
-                </button>
+                {errorIsCredits && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveRoute('/payment')}
+                    className="px-2.5 py-1 rounded-lg bg-[#242D3E] text-[#F8F6F1] dark:bg-[#C2AC84] dark:text-[#141821] font-bold cursor-pointer"
+                  >
+                    Nạp xu
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setErrorBanner(null)}
@@ -710,6 +729,17 @@ export const ImageGenerator: React.FC = () => {
               <span>{refundSummary}</span>
             </div>
           )}
+
+          {!isGenerating && failedSlots.length > 0 && (
+            <div className="p-3 rounded-xl bg-rose-500/5 border border-rose-500/20 text-[11px] text-rose-600 dark:text-rose-300 space-y-1">
+              {failedSlots.map((s) => (
+                <p key={s.index}>
+                  Ảnh #{s.index + 1}: {s.error}
+                  {s.refundedAmount > 0 ? ` (đã hoàn ${s.refundedAmount} xu)` : ''}
+                </p>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Sticky Footer CTA */}
@@ -730,7 +760,7 @@ export const ImageGenerator: React.FC = () => {
                   progress_activity
                 </span>
                 <span>
-                  {t('generatingBtn')} ({completedCount}/{imageCount})
+                  {t('generatingBtn')} ({completedCount}/{batchTotal})
                 </span>
               </>
             ) : (
@@ -767,7 +797,7 @@ export const ImageGenerator: React.FC = () => {
                 <div className="px-3 py-1.5 rounded-full bg-[#181D29]/85 backdrop-blur-md text-[#E6E8EE] text-xs font-semibold flex items-center gap-2 border border-white/10">
                   <span className="w-3.5 h-3.5 rounded-full border-2 border-[#C2AC84] border-t-transparent animate-spin" />
                   <span className="tabular-nums">
-                    Đang kết xuất ({completedCount}/{slots.length || imageCount})
+                    Đang kết xuất ({completedCount}/{batchTotal})
                   </span>
                 </div>
               )}
@@ -797,6 +827,24 @@ export const ImageGenerator: React.FC = () => {
                   <span className="material-symbols-outlined text-[16px]">zoom_in</span>
                   <span className="hidden sm:inline">Phóng to</span>
                 </button>
+
+                {currentHistoryItem && (
+                  <button
+                    type="button"
+                    onClick={() => toggleFavorite(currentHistoryItem.id)}
+                    className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold shadow-2xs transition-colors cursor-pointer ${
+                      currentHistoryItem.isFavorite
+                        ? 'bg-[#242D3E] border-[#242D3E] text-[#F8F6F1] dark:bg-[#273044] dark:border-[#C2AC84]/50 dark:text-[#DFCCA6]'
+                        : 'bg-[#F4F5F7] dark:bg-[#1D2332] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE] hover:bg-[#E6E9F0] dark:hover:bg-[#273044]'
+                    }`}
+                    title={t('btnFavorite')}
+                  >
+                    <span className="material-symbols-outlined text-[16px]">
+                      {currentHistoryItem.isFavorite ? 'favorite' : 'favorite_border'}
+                    </span>
+                    <span className="hidden sm:inline">{t('btnFavorite')}</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -819,125 +867,77 @@ export const ImageGenerator: React.FC = () => {
                 />
               )
             ) : isGenerating ? (
-              <div className="flex flex-col items-center justify-center gap-4 p-6 text-center max-w-md">
-                <div className="w-12 h-12 rounded-full border-3 border-[#C2AC84] border-t-transparent animate-spin" />
-                <div>
-                  <p className="text-sm font-bold text-[#1A2230] dark:text-[#E6E8EE]">
-                    AI đang kiến tạo phối cảnh của bạn...
-                  </p>
-                  <p className="text-xs text-[#556074] dark:text-[#94A0B4] mt-1">
-                    Ảnh nào hoàn tất trước sẽ hiển thị ngay lập tức trong thanh kết quả bên dưới.
-                  </p>
-                </div>
-                {slots.length > 0 && (
-                  <div className="w-full space-y-2 mt-2">
-                    {slots.map((slot) => (
-                      <div
-                        key={slot.index}
-                        className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#FFFFFF] dark:bg-[#181D29] border border-[#D8DEE8] dark:border-[#293244] text-xs"
-                      >
-                        <span className="font-semibold text-[#1A2230] dark:text-[#E6E8EE]">
-                          Ảnh #{slot.index + 1}
-                        </span>
-                        <span
-                          className={
-                            slot.status === 'failed'
-                              ? 'text-rose-500 font-medium'
-                              : slot.status === 'completed'
-                                ? 'text-emerald-500 font-semibold'
-                                : 'text-[#7E6439] dark:text-[#DFCCA6]'
-                          }
-                        >
-                          {slot.stageText}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
+              <div className="absolute inset-0 z-20 backdrop-blur-sm bg-[#F3F4F6]/80 dark:bg-[#12161F]/80 flex flex-col items-center justify-center gap-3 p-6 text-center">
+                <div className="w-11 h-11 rounded-full border-3 border-[#C2AC84] border-t-transparent animate-spin" />
+                <p className="text-sm font-bold text-[#1A2230] dark:text-[#E6E8EE] tabular-nums">
+                  Đang xử lý ({completedCount}/{batchTotal})...
+                </p>
+                <p className="text-xs text-[#556074] dark:text-[#94A0B4] max-w-sm">
+                  {slots.find((s) => s.status === 'processing')?.stageText ||
+                    'Hệ thống đang dựng ánh sáng, vật liệu và phối cảnh AI'}
+                </p>
               </div>
             ) : (
               <div className="flex flex-col items-center justify-center text-center p-8 max-w-md">
-                <div className="w-16 h-16 rounded-2xl bg-[#FFFFFF] dark:bg-[#1D2332] border border-[#D8DEE8] dark:border-[#293244] flex items-center justify-center text-[#7E6439] dark:text-[#DFCCA6] mb-4 shadow-2xs">
-                  <span className="material-symbols-outlined text-[30px]">auto_awesome</span>
-                </div>
-                <h3 className="text-base font-bold text-[#1A2230] dark:text-[#E6E8EE]">
-                  Không gian kết quả AI
-                </h3>
-                <p className="text-xs text-[#556074] dark:text-[#94A0B4] mt-2 leading-relaxed">
-                  Tải ảnh phác thảo hoặc nhập mô tả ở cột bên trái, sau đó bấm BẮT ĐẦU RENDER để xem kết quả.
+                <button
+                  type="button"
+                  onClick={() => setIsGuideModalOpen(true)}
+                  className="px-6 py-3 rounded-xl bg-[#242D3E] hover:bg-[#1B2230] text-[#F8F6F1] dark:bg-[#273044] dark:hover:bg-[#303B54] dark:text-[#DFCCA6] dark:border dark:border-[#C2AC84]/35 font-semibold text-sm shadow-xs flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[20px]">menu_book</span>
+                  <span>Xem hướng dẫn sử dụng</span>
+                </button>
+                <p className="text-xs text-[#556074] dark:text-[#94A0B4] mt-3 leading-relaxed">
+                  Dành cho người dùng mới — tải ảnh phác thảo (hoặc bấm ? để chọn ảnh mẫu), nhập mô tả rồi bấm BẮT ĐẦU RENDER.
                 </p>
-                <div className="flex items-center gap-2 mt-5">
-                  <button
-                    type="button"
-                    onClick={() => setIsSampleModalOpen(true)}
-                    className="px-3.5 py-2 rounded-xl bg-[#FFFFFF] dark:bg-[#1D2332] border border-[#D8DEE8] dark:border-[#293244] text-xs font-semibold text-[#1A2230] dark:text-[#E6E8EE] hover:border-[#C2AC84] transition-colors cursor-pointer"
-                  >
-                    Chọn ảnh mẫu
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setIsGuideModalOpen(true)}
-                    className="px-3.5 py-2 rounded-xl bg-[#FFFFFF] dark:bg-[#1D2332] border border-[#D8DEE8] dark:border-[#293244] text-xs font-semibold text-[#1A2230] dark:text-[#E6E8EE] hover:border-[#C2AC84] transition-colors cursor-pointer"
-                  >
-                    Hướng dẫn
-                  </button>
-                </div>
+              </div>
+            )}
+            {currentResultImage && isGenerating && (
+              <div className="absolute top-4 left-4 z-20 px-3 py-1.5 rounded-full bg-[#181D29]/85 backdrop-blur-md text-[#E6E8EE] text-xs font-semibold flex items-center gap-2 border border-white/10">
+                <span className="w-3.5 h-3.5 rounded-full border-2 border-[#C2AC84] border-t-transparent animate-spin" />
+                <span className="tabular-nums">Đang xử lý ({completedCount}/{batchTotal})...</span>
               </div>
             )}
           </div>
 
-          {/* Progressive Batch Thumbnail Strip */}
-          {slots.length > 0 && (
-            <div className="shrink-0 grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              {slots.map((slot) => {
-                const urlIndex = slot.imageUrl ? progressiveUrls.indexOf(slot.imageUrl) : -1;
-                const isSelected = urlIndex >= 0 && urlIndex === selectedResultIndex;
-
+          {/* Progressive Thumbnail Strip (giống ProgressiveLoading của Opzen) */}
+          {(progressiveUrls.length > 0 || isGenerating) && (
+            <div className="shrink-0 flex items-center justify-center gap-2.5 overflow-x-auto py-0.5">
+              {progressiveUrls.map((img, idx) => {
+                const isSelected = selectedResultIndex === idx;
                 return (
                   <button
-                    key={slot.index}
+                    key={`${idx}-${img.slice(-12)}`}
                     type="button"
-                    disabled={!slot.imageUrl}
-                    onClick={() => {
-                      if (urlIndex >= 0) setSelectedResultIndex(urlIndex);
-                    }}
-                    className={`relative h-20 rounded-xl overflow-hidden border text-left transition-all ${
+                    onClick={() => setSelectedResultIndex(idx)}
+                    className={`w-14 md:w-20 aspect-square rounded-lg overflow-hidden border-2 transition-all cursor-pointer shrink-0 ${
                       isSelected
-                        ? 'border-[#C2AC84] ring-2 ring-[#C2AC84]/35'
-                        : 'border-[#D8DEE8] dark:border-[#293244]'
-                    } ${slot.imageUrl ? 'cursor-pointer' : 'cursor-default bg-[#F4F5F7] dark:bg-[#12161F]'}`}
+                        ? 'border-[#C2AC84] scale-105 shadow-sm'
+                        : 'border-[#D8DEE8] dark:border-[#293244] opacity-75 hover:opacity-100'
+                    }`}
                   >
-                    {slot.imageUrl && isSafeDisplayUrl(slot.imageUrl) ? (
-                      <>
-                        <img
-                          src={slot.imageUrl}
-                          alt={`Phương án ${slot.index + 1}`}
-                          className="w-full h-full object-cover"
-                        />
-                        <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/70 text-[10px] font-bold text-white">
-                          #{slot.index + 1}
-                        </span>
-                      </>
-                    ) : slot.status === 'failed' ? (
-                      <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center">
-                        <span className="material-symbols-outlined text-[18px] text-rose-500">
-                          error_outline
-                        </span>
-                        <span className="text-[10px] font-semibold text-rose-500 line-clamp-1 mt-0.5">
-                          Lỗi {slot.refundedAmount > 0 ? `(+${slot.refundedAmount} xu)` : ''}
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center">
-                        <span className="w-4 h-4 rounded-full border-2 border-[#C2AC84] border-t-transparent animate-spin" />
-                        <span className="text-[10px] text-[#556074] dark:text-[#94A0B4] line-clamp-1 mt-1">
-                          {slot.stageText}
-                        </span>
-                      </div>
+                    {isSafeDisplayUrl(img) && (
+                      <img src={img} alt={`Kết quả ${idx + 1}`} className="w-full h-full object-cover" />
                     )}
                   </button>
                 );
               })}
+              {isGenerating &&
+                slots
+                  .filter((s) => s.status === 'processing')
+                  .map((s) => (
+                    <div
+                      key={`skel-${s.index}`}
+                      className="w-14 md:w-20 aspect-square rounded-lg border border-dashed border-[#C2AC84]/60 bg-[#C2AC84]/10 flex flex-col items-center justify-center shrink-0 animate-pulse"
+                    >
+                      <span className="material-symbols-outlined text-[18px] text-[#7E6439] dark:text-[#DFCCA6]">
+                        image
+                      </span>
+                      <span className="text-[9px] font-semibold text-[#7E6439] dark:text-[#DFCCA6]">
+                        Ảnh {s.index + 1}
+                      </span>
+                    </div>
+                  ))}
             </div>
           )}
         </div>
@@ -1027,7 +1027,19 @@ export const ImageGenerator: React.FC = () => {
               onChange={(e) => setPrompt(e.target.value)}
               className="w-full p-3.5 text-sm leading-relaxed rounded-xl border bg-[#F8F9FB] dark:bg-[#12161F] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE] focus:outline-none focus:border-[#C2AC84]"
             />
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-[#556074] dark:text-[#94A0B4] tabular-nums">
+                {prompt.length} ký tự
+              </span>
+              <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCopyPrompt}
+                className="px-3 py-2 rounded-xl border border-[#D8DEE8] dark:border-[#293244] bg-[#F4F5F7] dark:bg-[#1D2332] text-xs font-semibold text-[#1A2230] dark:text-[#E6E8EE] flex items-center gap-1.5 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[15px]">content_copy</span>
+                <span>{copiedPrompt ? 'Đã copy' : 'Copy'}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setIsPromptModalOpen(false)}
@@ -1035,6 +1047,7 @@ export const ImageGenerator: React.FC = () => {
               >
                 Xong
               </button>
+              </div>
             </div>
           </div>
         </div>

@@ -41,6 +41,12 @@ const FLOORPLAN: Record<string, InstructionFn> = {
 };
 
 const RENOVATION: Record<string, InstructionFn> = {
+  // Giống Opzen Renovation.tsx (interior / exterior / landscape / spatial)
+  interior: () => 'Expert Interior Renovation:',
+  exterior: () => 'Expert Architectural Facade Renovation:',
+  landscape: () => 'Expert Landscape Gardening and Outdoor Design:',
+  spatial: () => 'Expert Spatial Integration and Functional Design:',
+  // Tên chế độ cũ (giữ tương thích lịch sử)
   facade: () => 'Expert Architectural Facade Renovation:',
   living: () => 'Expert Interior Renovation of this living room:',
   kitchen: () => 'Expert Interior Renovation of this kitchen:',

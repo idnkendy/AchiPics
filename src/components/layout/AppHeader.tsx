@@ -1,44 +1,10 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
-import { LANGUAGES } from '../../i18n/translations';
 import { signOutSupabase } from '../../lib/supabase';
-
-const LanguageFlagIcon: React.FC<{ code: string }> = ({ code }) => {
-  if (code === 'vi') {
-    return (
-      <svg
-        viewBox="0 0 24 16"
-        className="w-4 h-3 rounded-[2px] shrink-0 shadow-2xs"
-        aria-hidden="true"
-      >
-        <rect width="24" height="16" fill="#C83E37" />
-        <polygon
-          points="12,3.4 13.15,6.95 16.88,6.95 13.86,9.14 15.02,12.7 12,10.5 8.98,12.7 10.14,9.14 7.12,6.95 10.85,6.95"
-          fill="#F2D06B"
-        />
-      </svg>
-    );
-  }
-  return (
-    <svg
-      viewBox="0 0 24 16"
-      className="w-4 h-3 rounded-[2px] shrink-0 shadow-2xs"
-      aria-hidden="true"
-    >
-      <rect width="24" height="16" fill="#2C4A8A" />
-      <path d="M0 0L24 16M24 0L0 16" stroke="#F4F5F7" strokeWidth="2.6" />
-      <path d="M0 0L24 16M24 0L0 16" stroke="#C83E37" strokeWidth="1.2" />
-      <path d="M12 0V16M0 8H24" stroke="#F4F5F7" strokeWidth="4" />
-      <path d="M12 0V16M0 8H24" stroke="#C83E37" strokeWidth="2.2" />
-    </svg>
-  );
-};
 
 export const AppHeader: React.FC = () => {
   const {
     t,
-    language,
-    setLanguage,
     setActiveRoute,
     user,
     setUser,
@@ -51,18 +17,15 @@ export const AppHeader: React.FC = () => {
 
   const [isAvatarOpen, setIsAvatarOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
-  const [isLangOpen, setIsLangOpen] = useState(false);
 
   const avatarRef = useRef<HTMLDivElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
-  const langRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as Node;
       if (avatarRef.current && !avatarRef.current.contains(target)) setIsAvatarOpen(false);
       if (notifRef.current && !notifRef.current.contains(target)) setIsNotifOpen(false);
-      if (langRef.current && !langRef.current.contains(target)) setIsLangOpen(false);
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
@@ -85,7 +48,6 @@ export const AppHeader: React.FC = () => {
   };
 
   const unreadCount = notifications.filter((n) => !n.isRead).length;
-  const activeLang = LANGUAGES.find((l) => l.code === language) || LANGUAGES[0];
 
   return (
     <header className="fixed top-0 left-0 right-0 z-40 h-[64px] backdrop-blur-xl border-b px-4 sm:px-6 flex items-center justify-between transition-colors bg-[#FFFFFF]/95 dark:bg-[#12161F]/95 border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE]">
@@ -112,7 +74,7 @@ export const AppHeader: React.FC = () => {
         </button>
       </div>
 
-      {/* Right Controls: Credit Pill, Notifications, Theme Toggle, Language Dropdown, Circular Avatar */}
+      {/* Right Controls: Credit Pill, Notifications, Theme Toggle, Circular Avatar */}
       <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
         {/* Credit Pill */}
         {user.isLoggedIn && (
@@ -191,57 +153,6 @@ export const AppHeader: React.FC = () => {
             {theme === 'light' ? 'dark_mode' : 'light_mode'}
           </span>
         </button>
-
-        {/* Language Selector Dropdown (Clean globe icon + single code, no emoji double-text) */}
-        <div className="relative" ref={langRef}>
-          <button
-            onClick={() => setIsLangOpen(!isLangOpen)}
-            className="h-9 px-3 rounded-full border flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer bg-[#F4F5F7] dark:bg-[#181D29] hover:bg-[#E6E9F0] dark:hover:bg-[#252C3D] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE]"
-            aria-label="Chọn ngôn ngữ"
-          >
-            <span className="material-symbols-outlined text-[16px] text-[#556074] dark:text-[#94A0B4]">
-              language
-            </span>
-            <span>{activeLang.short}</span>
-            <span
-              className={`material-symbols-outlined text-[15px] text-[#556074] dark:text-[#94A0B4] transition-transform ${
-                isLangOpen ? 'rotate-180' : ''
-              }`}
-            >
-              expand_more
-            </span>
-          </button>
-
-          {isLangOpen && (
-            <div className="absolute right-0 mt-2 w-44 border rounded-2xl shadow-2xl p-1.5 z-50 bg-[#FFFFFF] dark:bg-[#181D29] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE]">
-              {LANGUAGES.map((lang) => {
-                const isSelected = language === lang.code;
-                return (
-                  <button
-                    key={lang.code}
-                    onClick={() => {
-                      setLanguage(lang.code);
-                      setIsLangOpen(false);
-                    }}
-                    className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer ${
-                      isSelected
-                        ? 'bg-[#ECEEF2] dark:bg-[#273044] text-[#7E6439] dark:text-[#DFCCA6] font-bold'
-                        : 'hover:bg-[#F4F5F7] dark:hover:bg-[#1D2332]'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5">
-                      <LanguageFlagIcon code={lang.code} />
-                      <span>{lang.name}</span>
-                    </span>
-                    {isSelected && (
-                      <span className="material-symbols-outlined text-[15px]">check</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
 
         {/* Circular Avatar or Login CTA */}
         {user.isLoggedIn ? (

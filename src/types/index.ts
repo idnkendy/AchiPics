@@ -5,6 +5,7 @@ export type ThemeMode = 'dark' | 'light';
 export type MainToolType = 'render' | 'floorplan' | 'renovation' | 'viewsync' | 'editor';
 
 export type ExtendedToolType =
+  | 'dashboard'
   | 'rerender'
   | 'text-to-image'
   | 'image-to-image'

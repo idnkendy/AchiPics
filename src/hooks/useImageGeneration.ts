@@ -92,7 +92,23 @@ export function useImageGeneration() {
   const [progressiveUrls, setProgressiveUrls] = useState<string[]>([]);
   const [timerNotice, setTimerNotice] = useState<GenerationNotice | null>(null);
   const [refundSummary, setRefundSummary] = useState<string | null>(null);
-  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [errorBanner, setErrorBannerState] = useState<string | null>(null);
+  /** true khi lỗi hiện tại là do không đủ xu -> UI mới hiện nút Nạp xu */
+  const [errorIsCredits, setErrorIsCredits] = useState(false);
+
+  const setErrorBanner = useCallback((msg: string | null) => {
+    setErrorBannerState(msg);
+    setErrorIsCredits(false);
+  }, []);
+
+  // Mỗi batch có 1 id: kết quả/timer của batch cũ (đã hủy) không được ghi đè batch mới
+  const batchSeqRef = useRef(0);
+  const cancelledRef = useRef(false);
+  const isGeneratingRef = useRef(false);
+  const setGenerating = useCallback((v: boolean) => {
+    isGeneratingRef.current = v;
+    setIsGenerating(v);
+  }, []);
 
   const timersRef = useRef<number[]>([]);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -137,6 +153,7 @@ export function useImageGeneration() {
 
   const startGeneration = useCallback(
     async (input: GenerationBatchInput) => {
+      if (isGeneratingRef.current) return;
       if (!user.isLoggedIn || !user.id) {
         setErrorBanner('Vui lòng đăng nhập để sử dụng tính năng tạo ảnh AI.');
         setActiveRoute('/auth');
@@ -164,18 +181,29 @@ export function useImageGeneration() {
       const totalEstimatedCost = perImageCost * count;
 
       if (user.credits < totalEstimatedCost) {
-        setErrorBanner(
+        setErrorBannerState(
           `Số dư hiện tại (${user.credits} xu) không đủ cho ${count} ảnh (cần ${totalEstimatedCost} xu).`
         );
+        setErrorIsCredits(true);
         return;
       }
+
+      const batchId = ++batchSeqRef.current;
+      const live = () => batchSeqRef.current === batchId;
+      const setSlotsLive: typeof setSlots = (v) => {
+        if (live()) setSlots(v);
+      };
+      const setProgressiveUrlsLive: typeof setProgressiveUrls = (v) => {
+        if (live()) setProgressiveUrls(v);
+      };
+      cancelledRef.current = false;
 
       clearBatchTimers();
       abortControllerRef.current?.abort();
       const abortController = new AbortController();
       abortControllerRef.current = abortController;
 
-      setIsGenerating(true);
+      setGenerating(true);
       setErrorBanner(null);
       setRefundSummary(null);
       setTimerNotice(null);
@@ -191,7 +219,7 @@ export function useImageGeneration() {
         persistedUrl: null,
         refundedAmount: 0,
       }));
-      setSlots(initialSlots);
+      setSlotsLive(initialSlots);
 
       const toolSlug =
         input.modelType === 'gpt'
@@ -232,7 +260,7 @@ export function useImageGeneration() {
             status: 'processing',
           });
 
-          setSlots((prev) =>
+          setSlotsLive((prev) =>
             prev.map((s) =>
               s.index === idx
                 ? {
@@ -265,7 +293,7 @@ export function useImageGeneration() {
         } else {
           const msg = res.reason?.message || 'Không thể trừ xu cho ảnh này.';
           prepFailureReason = msg;
-          setSlots((prev) =>
+          setSlotsLive((prev) =>
             prev.map((s) =>
               s.index === idx
                 ? { ...s, status: 'failed', stageText: 'Khởi tạo thất bại', error: msg }
@@ -277,7 +305,7 @@ export function useImageGeneration() {
 
       if (preparedSlots.length === 0) {
         setErrorBanner(prepFailureReason || 'Không thể khởi tạo tác vụ tạo ảnh.');
-        setIsGenerating(false);
+        if (live()) setGenerating(false);
         return;
       }
 
@@ -292,7 +320,7 @@ export function useImageGeneration() {
           totalRefundedCredits += slot.cost;
           refundedJobCount += 1;
           setUser((prev) => ({ ...prev, credits: prev.credits + slot.cost }));
-          setSlots((prev) =>
+          setSlotsLive((prev) =>
             prev.map((s) =>
               s.index === slot.index ? { ...s, refundedAmount: slot.cost } : s
             )
@@ -316,7 +344,7 @@ export function useImageGeneration() {
           } else if (creditedBack > 0) {
             setUser((prev) => ({ ...prev, credits: prev.credits + creditedBack }));
           }
-          setSlots((prev) =>
+          setSlotsLive((prev) =>
             prev.map((s) =>
               s.index === slot.index ? { ...s, refundedAmount: creditedBack } : s
             )
@@ -353,7 +381,7 @@ export function useImageGeneration() {
               error_message: '[Timeout 450s] Quá thời gian xử lý tối đa — tự động hoàn xu.',
             });
             await safeRefundSlot(slot, `Hoàn xu timeout 450s (${slot.jobId.slice(0, 8)})`);
-            setSlots((prev) =>
+            setSlotsLive((prev) =>
               prev.map((s) =>
                 s.index === slot.index
                   ? {
@@ -377,7 +405,7 @@ export function useImageGeneration() {
             `Đã hoàn lại +${totalRefundedCredits} Credits cho ${refundedJobCount} ảnh chưa hoàn tất.`
           );
         }
-        setIsGenerating(false);
+        if (live()) setGenerating(false);
       }, HARD_TIMEOUT_MS);
 
       timersRef.current = [softTimer, busyTimer, hardTimeoutTimer];
@@ -405,7 +433,7 @@ export function useImageGeneration() {
               cost: slot.cost,
               signal: abortController.signal,
               onStatusChange: (stageText: string) => {
-                setSlots((prev) =>
+                setSlotsLive((prev) =>
                   prev.map((s) => (s.index === slot.index ? { ...s, stageText } : s))
                 );
               },
@@ -458,7 +486,7 @@ export function useImageGeneration() {
                       ...prev,
                       credits: Math.max(0, prev.credits - slot.cost),
                     }));
-                    setSlots((prev) =>
+                    setSlotsLive((prev) =>
                       prev.map((s) =>
                         s.index === slot.index ? { ...s, usageLogId: newUsageLogId } : s
                       )
@@ -472,8 +500,8 @@ export function useImageGeneration() {
             slot.settled = true;
 
             // Display immediately as soon as this slot finishes (`progressiveUrls`)
-            setProgressiveUrls((prev) => [...prev, genResult.imageUrl]);
-            setSlots((prev) =>
+            setProgressiveUrlsLive((prev) => [...prev, genResult.imageUrl]);
+            setSlotsLive((prev) =>
               prev.map((s) =>
                 s.index === slot.index
                   ? {
@@ -496,7 +524,7 @@ export function useImageGeneration() {
               folder: input.toolId || 'renders',
             })
               .then((permanentUrl) => {
-                setSlots((prev) =>
+                setSlotsLive((prev) =>
                   prev.map((s) =>
                     s.index === slot.index ? { ...s, persistedUrl: permanentUrl } : s
                   )
@@ -529,7 +557,9 @@ export function useImageGeneration() {
             const friendlyMessage = isSafety
               ? 'Nội dung mô tả hoặc ảnh đầu vào không vượt qua bộ lọc an toàn của hệ thống AI.'
               : err?.message === 'ABORTED'
-                ? 'Tác vụ đã bị hủy do quá thời gian chờ.'
+                ? cancelledRef.current
+                  ? 'Đã hủy theo yêu cầu — đã hoàn xu.'
+                  : 'Tác vụ đã bị hủy do quá thời gian chờ.'
                 : err?.message || 'Tạo ảnh thất bại.';
 
             await updateJob(slot.jobId, {
@@ -542,7 +572,7 @@ export function useImageGeneration() {
               slot.refunded = true;
               totalRefundedCredits += slot.cost;
               refundedJobCount += 1;
-              setSlots((prev) =>
+              setSlotsLive((prev) =>
                 prev.map((s) =>
                   s.index === slot.index ? { ...s, refundedAmount: slot.cost } : s
                 )
@@ -555,7 +585,7 @@ export function useImageGeneration() {
               );
             }
 
-            setSlots((prev) =>
+            setSlotsLive((prev) =>
               prev.map((s) =>
                 s.index === slot.index
                   ? {
@@ -571,8 +601,12 @@ export function useImageGeneration() {
         })
       );
 
+      if (!live()) return;
       clearBatchTimers();
-      setIsGenerating(false);
+      setGenerating(false);
+      if (cancelledRef.current) {
+        setTimerNotice({ level: 'info', message: 'Đã hủy tác vụ. Các ảnh chưa xong đã được hoàn xu.' });
+      }
 
       if (totalRefundedCredits > 0) {
         setRefundSummary(
@@ -580,14 +614,40 @@ export function useImageGeneration() {
         );
       }
     },
-    [user.credits, user.id, user.isLoggedIn, setUser, setActiveRoute, addHistoryItem, clearBatchTimers]
+    [
+      user.credits,
+      user.id,
+      user.isLoggedIn,
+      setUser,
+      setActiveRoute,
+      addHistoryItem,
+      clearBatchTimers,
+      setErrorBanner,
+      setGenerating,
+    ]
   );
 
+  /**
+   * Hủy batch đang chạy: abort các request, batch tự kết thúc + hoàn xu.
+   * Nút Render vẫn bị khóa cho tới khi batch cũ dừng hẳn (tránh ghi đè batch mới).
+   */
   const cancelGeneration = useCallback(() => {
-    clearBatchTimers();
+    if (!isGeneratingRef.current) return;
+    cancelledRef.current = true;
     abortControllerRef.current?.abort();
-    setIsGenerating(false);
-  }, [clearBatchTimers]);
+    setTimerNotice({ level: 'info', message: 'Đang hủy tác vụ và hoàn xu...' });
+  }, []);
+
+  /** Xóa kết quả cũ (khi đổi ảnh gốc / đổi chế độ) để không so sánh nhầm ảnh. */
+  const resetResults = useCallback(() => {
+    if (isGeneratingRef.current) return;
+    batchSeqRef.current += 1;
+    setSlots([]);
+    setProgressiveUrls([]);
+    setRefundSummary(null);
+    setTimerNotice(null);
+    setErrorBanner(null);
+  }, [setErrorBanner]);
 
   return {
     isGenerating,
@@ -596,8 +656,10 @@ export function useImageGeneration() {
     timerNotice,
     refundSummary,
     errorBanner,
+    errorIsCredits,
     setErrorBanner,
     startGeneration,
     cancelGeneration,
+    resetResults,
   };
 }

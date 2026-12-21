@@ -14,6 +14,7 @@ import {
 } from '../../services/ai';
 import { NanoModelPicker, useNanoBananaVersion } from '../common/NanoModelPicker';
 import { buildToolPrompt, toolRequiresSource } from '../../services/ai/toolPrompts';
+import { detectClosestAspectRatio } from '../../lib/imageAspect';
 
 export interface StudioModeCard {
   id: string;
@@ -185,6 +186,10 @@ export interface StudioToolConfig {
   maskProvider?: (sourceImage: string) => Promise<string | null>;
   /** Override whether an input image is mandatory (defaults per toolId). */
   requiresSourceImage?: boolean;
+  /** Nhãn nút tạo ảnh riêng cho từng công cụ (mặc định: Bắt đầu Render). */
+  generateLabel?: string;
+  /** Prompt mặc định theo từng chế độ — tự thay khi đổi chế độ nếu người dùng chưa sửa prompt. */
+  defaultPromptByMode?: Record<string, string>;
 }
 
 export const StudioWorkspace: React.FC<StudioToolConfig> = ({
@@ -220,6 +225,8 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
   onUploadedImageChange,
   maskProvider,
   requiresSourceImage,
+  generateLabel,
+  defaultPromptByMode,
 }) => {
   const { t, setActiveRoute, historyList, toggleFavorite } = useApp();
   const {
@@ -229,9 +236,11 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
     timerNotice,
     refundSummary,
     errorBanner,
+    errorIsCredits,
     setErrorBanner,
     startGeneration,
     cancelGeneration,
+    resetResults,
   } = useImageGeneration();
 
   const [selectedMode, setSelectedModeState] = useState<string | null>(initialMode);
@@ -252,9 +261,9 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
 
   const [aspectRatio, setAspectRatio] = useState('16:9');
   const [modelType, setModelType] = useState<ModelKind>('image');
-  const [resolution, setResolution] = useState<ImageResolution>('2K');
+  const [resolution, setResolution] = useState<ImageResolution>('1K');
   const [gptMode, setGptMode] = useState<GptMode>('low');
-  const [imageCount, setImageCount] = useState<number>(2);
+  const [imageCount, setImageCount] = useState<number>(1);
   const [prompt, setPrompt] = useState<string>(defaultPrompt);
 
   const [isPreparing, setIsPreparing] = useState(false);
@@ -269,6 +278,8 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
 
   const generatedImages = progressiveUrls;
   const batchDone = slots.filter((s) => s.status === 'completed').length;
+  // Tổng số ảnh của batch đang chạy (không phụ thuộc nút chọn số lượng bị đổi giữa chừng)
+  const batchTotal = slots.length || imageCount;
   const isBusy = isGenerating || isPreparing;
   const wasGeneratingRef = useRef(false);
 
@@ -309,14 +320,38 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
   }, []);
 
   const setSelectedMode = (next: string | null) => {
+    if (next !== selectedMode) {
+      // Đổi chế độ -> xóa kết quả cũ (giống Opzen)
+      resetResults();
+      setSelectedResultIndex(0);
+      if (next && defaultPromptByMode?.[next]) {
+        const defaults = [defaultPrompt, ...Object.values(defaultPromptByMode)];
+        if (!prompt.trim() || defaults.includes(prompt)) {
+          setPrompt(defaultPromptByMode[next]);
+        }
+      }
+    }
     setSelectedModeState(next);
     onModeChange?.(next);
   };
 
   const setUploadedImage = (img: string | null) => {
+    if (img !== uploadedImage) {
+      // Đổi ảnh gốc -> xóa kết quả cũ để thanh so sánh không ghép nhầm ảnh
+      resetResults();
+      setSelectedResultIndex(0);
+    }
     setUploadedImageState(img);
     onUploadedImageChange?.(img);
+    if (img) {
+      // Tự chọn tỉ lệ khung hình gần nhất với ảnh vừa tải lên
+      detectClosestAspectRatio(img).then((r) => {
+        if (r) setAspectRatio(r);
+      });
+    }
   };
+
+  const mustHaveSource = requiresSourceImage ?? toolRequiresSource(toolId);
 
   const nbVersion = useNanoBananaVersion();
   const effectiveResolution = clampResolutionForVersion(resolution, nbVersion);
@@ -374,7 +409,6 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
     setStatusNotice(null);
     setErrorBanner(null);
 
-    const mustHaveSource = requiresSourceImage ?? toolRequiresSource(toolId);
     if (mustHaveSource && !uploadedImage) {
       setStatusNotice('Vui lòng tải ảnh đầu vào ở Bước 1 (hoặc bấm ? để chọn ảnh mẫu) trước khi render.');
       return;
@@ -654,7 +688,11 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                   alt="Ảnh gốc"
                   className="w-full h-full object-cover"
                 />
-                <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2 p-2">
+                <div
+                  className={`absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity items-center justify-center gap-2 p-2 ${
+                    isBusy ? 'hidden' : 'flex'
+                  }`}
+                >
                   <button
                     type="button"
                     onClick={() => sourceInputRef.current?.click()}
@@ -718,14 +756,16 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
             <button
               type="button"
               onClick={handleAutoPrompt}
-              className="w-full mt-2.5 py-2.5 px-4 bg-[#242D3E] hover:bg-[#1B2230] dark:bg-[#232B3D] dark:hover:bg-[#2C364D] text-[#F4F5F7] dark:text-[#E6E8EE] border border-transparent dark:border-[#323D54] rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              disabled={isBusy}
+              className="disabled:opacity-50 disabled:cursor-not-allowed w-full mt-2.5 py-2.5 px-4 bg-[#242D3E] hover:bg-[#1B2230] dark:bg-[#232B3D] dark:hover:bg-[#2C364D] text-[#F4F5F7] dark:text-[#E6E8EE] border border-transparent dark:border-[#323D54] rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <span className="material-symbols-outlined text-[16px] text-[#DFCCA6]">auto_fix_high</span>
               <span>{t('autoPromptBtn')}</span>
             </button>
           </div>
 
-          {/* Step Card 3: Detailed Options */}
+          {/* Step Card 3: Detailed Options (ẩn nếu công cụ không có tùy chọn) */}
+          {(optionGroups.length > 0 || extraStepThreeTop) && (
           <div className="rounded-2xl bg-[#F8F9FB] dark:bg-[#151A25] p-4 border border-[#E5E9F0] dark:border-[#222938] space-y-3">
             <h3 className="text-xs font-bold text-[#1A2230] dark:text-[#E6E8EE]">
               3. Tùy chọn chi tiết
@@ -750,6 +790,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
               ))}
             </div>
           </div>
+          )}
 
           {/* Step Card 4: Output Configuration */}
           <div className="rounded-2xl bg-[#F8F9FB] dark:bg-[#151A25] p-4 border border-[#E5E9F0] dark:border-[#222938] space-y-4">
@@ -860,17 +901,24 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
           </div>
 
           {(statusNotice || errorBanner) && (
-            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300 flex items-center justify-between gap-2">
-              <span>{statusNotice || errorBanner}</span>
-              {errorBanner && /xu|credit/i.test(errorBanner) ? (
+            <div
+              className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                errorBanner
+                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-300'
+                  : 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300'
+              }`}
+            >
+              <span>{errorBanner || statusNotice}</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+              {errorBanner && errorIsCredits && (
                 <button
                   type="button"
-                  onClick={() => setActiveRoute('/pricing')}
+                  onClick={() => setActiveRoute('/payment')}
                   className="px-2.5 py-1 rounded-lg bg-[#242D3E] text-[#F8F6F1] dark:bg-[#C2AC84] dark:text-[#141821] font-bold whitespace-nowrap cursor-pointer"
                 >
-                  Nạp Credits
+                  Nạp xu
                 </button>
-              ) : (
+              )}
                 <button
                   type="button"
                   onClick={() => {
@@ -882,7 +930,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                 >
                   <span className="material-symbols-outlined text-[16px]">close</span>
                 </button>
-              )}
+              </div>
             </div>
           )}
 
@@ -923,9 +971,10 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
           <button
             type="button"
             onClick={handleGenerate}
-            disabled={isBusy}
+            disabled={isBusy || (mustHaveSource && !uploadedImage)}
+            title={mustHaveSource && !uploadedImage ? 'Hãy tải ảnh đầu vào ở Bước 1 trước' : undefined}
             className={`flex-1 py-3.5 px-5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer ${
-              isBusy
+              isBusy || (mustHaveSource && !uploadedImage)
                 ? 'bg-[#ECEEF2] dark:bg-[#222938] text-[#7C8699] dark:text-[#6E7A91] cursor-not-allowed'
                 : 'bg-[#242D3E] hover:bg-[#1B2230] text-[#F8F6F1] dark:bg-[#C2AC84] dark:hover:bg-[#CEBA95] dark:text-[#141821] shadow-sm'
             }`}
@@ -935,11 +984,13 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                 <span className="material-symbols-outlined text-[18px] animate-spin">
                   progress_activity
                 </span>
-                <span>{t('generatingBtn')}</span>
+                <span className="tabular-nums">
+                  {isPreparing ? 'Đang chuẩn bị...' : `Đang xử lý (${batchDone}/${batchTotal})...`}
+                </span>
               </>
             ) : (
               <>
-                <span>{t('generateBtn')}</span>
+                <span>{generateLabel || t('generateBtn')}</span>
                 <span className="opacity-40">|</span>
                 <span className="tabular-nums">{totalCost}</span>
                 <span className="material-symbols-outlined text-[18px] text-[#DFCCA6] dark:text-[#6B4E1E]">
@@ -972,7 +1023,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                     <div className="px-3 py-1.5 rounded-full bg-[#181D29]/85 backdrop-blur-md text-[#E6E8EE] text-xs font-semibold flex items-center gap-2 border border-white/10">
                       <span className="w-3.5 h-3.5 rounded-full border-2 border-[#C2AC84] border-t-transparent animate-spin" />
                       <span className="tabular-nums">
-                        Đang xử lý ({batchDone}/{imageCount})...
+                        Đang xử lý ({batchDone}/{batchTotal})...
                       </span>
                     </div>
                   )}
@@ -1025,7 +1076,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                   <div className="absolute inset-0 z-20 backdrop-blur-sm bg-[#F3F4F6]/80 dark:bg-[#12161F]/80 flex flex-col items-center justify-center gap-3">
                     <div className="w-11 h-11 rounded-full border-3 border-[#C2AC84] border-t-transparent animate-spin" />
                     <p className="text-sm font-bold text-[#1A2230] dark:text-[#E6E8EE]">
-                      Đang xử lý (0/{imageCount})...
+                      Đang xử lý (0/{batchTotal})...
                     </p>
                     <p className="text-xs text-[#556074] dark:text-[#94A0B4]">
                       Hệ thống đang xử lý chi tiết, vật liệu và ánh sáng AI
@@ -1052,7 +1103,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                 <div className="absolute inset-0 z-20 backdrop-blur-sm bg-[#F3F4F6]/80 dark:bg-[#12161F]/80 flex flex-col items-center justify-center gap-3">
                   <div className="w-11 h-11 rounded-full border-3 border-[#C2AC84] border-t-transparent animate-spin" />
                   <p className="text-sm font-bold text-[#1A2230] dark:text-[#E6E8EE]">
-                    Đang xử lý (0/{imageCount})...
+                    Đang xử lý (0/{batchTotal})...
                   </p>
                   <p className="text-xs text-[#556074] dark:text-[#94A0B4]">
                     Hệ thống đang dựng ánh sáng, vật liệu và phối cảnh AI
@@ -1068,7 +1119,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
                     <div className="px-3 py-1.5 rounded-full bg-[#181D29]/85 backdrop-blur-md text-[#E6E8EE] text-xs font-semibold flex items-center gap-2 border border-white/10">
                       <span className="w-3.5 h-3.5 rounded-full border-2 border-[#C2AC84] border-t-transparent animate-spin" />
                       <span className="tabular-nums">
-                        Đang xử lý ({batchDone}/{imageCount})...
+                        Đang xử lý ({batchDone}/{batchTotal})...
                       </span>
                     </div>
                   )}
@@ -1134,7 +1185,8 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
             </div>
           )}
 
-          {/* Floating Circular Help Button */}
+          {/* Floating Circular Help Button (chỉ hiện khi đang chạy hoặc đã có kết quả, giống Opzen) */}
+          {(isGenerating || generatedImages.length > 0) && (
           <button
             type="button"
             onClick={() => setIsGuideModalOpen(true)}
@@ -1144,6 +1196,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
           >
             <span className="material-symbols-outlined text-[22px]">help</span>
           </button>
+          )}
         </div>
 
         {/* Fixed Bottom Thumbnail Strip */}
@@ -1174,7 +1227,7 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
               })}
 
               {isGenerating &&
-                Array.from({ length: Math.max(0, imageCount - generatedImages.length) }).map(
+                Array.from({ length: Math.max(0, batchTotal - generatedImages.length) }).map(
                   (_, sIdx) => (
                     <div
                       key={`skel-${sIdx}`}
@@ -1201,8 +1254,11 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
 
       {/* Sample Image Modal */}
       {isSampleModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="max-w-2xl w-full rounded-2xl border shadow-2xl overflow-hidden bg-[#FFFFFF] dark:bg-[#181D29] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE]">
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setIsSampleModalOpen(false)}
+        >
+          <div onClick={(e) => e.stopPropagation()} className="max-w-2xl w-full rounded-2xl border shadow-2xl overflow-hidden bg-[#FFFFFF] dark:bg-[#181D29] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE]">
             <div className="px-5 py-4 border-b border-[#E5E9F0] dark:border-[#293244] flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold">Thư viện ảnh mẫu đầu vào</h3>
@@ -1246,8 +1302,11 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
 
       {/* Expanded Prompt Modal */}
       {isPromptModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="max-w-3xl w-full rounded-2xl border shadow-2xl overflow-hidden bg-[#FFFFFF] dark:bg-[#181D29] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE]">
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setIsPromptModalOpen(false)}
+        >
+          <div onClick={(e) => e.stopPropagation()} className="max-w-3xl w-full rounded-2xl border shadow-2xl overflow-hidden bg-[#FFFFFF] dark:bg-[#181D29] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE]">
             <div className="px-5 py-4 border-b border-[#E5E9F0] dark:border-[#293244] flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <span className="material-symbols-outlined text-[20px] text-[#7E6439] dark:text-[#DFCCA6]">
@@ -1310,8 +1369,11 @@ export const StudioWorkspace: React.FC<StudioToolConfig> = ({
 
       {/* User Guide Modal */}
       {isGuideModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="max-w-2xl w-full rounded-2xl border shadow-2xl overflow-hidden bg-[#FFFFFF] dark:bg-[#181D29] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE]">
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setIsGuideModalOpen(false)}
+        >
+          <div onClick={(e) => e.stopPropagation()} className="max-w-2xl w-full rounded-2xl border shadow-2xl overflow-hidden bg-[#FFFFFF] dark:bg-[#181D29] border-[#D8DEE8] dark:border-[#293244] text-[#1A2230] dark:text-[#E6E8EE]">
             <div className="px-5 py-4 border-b border-[#E5E9F0] dark:border-[#293244] flex items-center justify-between">
               <h3 className="text-base font-bold">{guideTitle}</h3>
               <button

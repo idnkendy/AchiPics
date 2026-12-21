@@ -2,19 +2,18 @@ import { Language } from '../types';
 
 export const LANGUAGES: { code: Language; name: string; short: string; flag: string }[] = [
   { code: 'vi', name: 'Tiếng Việt', short: 'VI', flag: '🇻🇳' },
-  { code: 'en', name: 'English', short: 'EN', flag: '🇺🇸' },
 ];
 
 export const translations: Record<Language, Record<string, string>> = {
   vi: {
     brandName: 'AchiPics',
     tagline: 'Nền tảng AI hàng đầu hỗ trợ KTS & NTK',
-    navRender: 'Tạo ảnh',
-    navFloorPlan: 'Floor Plan',
-    navRenovation: 'Cải tạo',
-    navViewSync: 'ViewSync',
-    navEditor: 'Editor',
-    navExtended: 'Mở rộng',
+    navRender: 'Render Ảnh',
+    navFloorPlan: 'Render Mặt Bằng',
+    navRenovation: 'Cải Tạo AI',
+    navViewSync: 'Đồng bộ view',
+    navEditor: 'Chỉnh Sửa Ảnh',
+    navExtended: 'Tính năng mở rộng',
     navHistory: 'Lịch sử',
     navPricing: 'Bảng giá',
     navContact: 'Liên hệ',

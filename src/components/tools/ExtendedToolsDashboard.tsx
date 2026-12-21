@@ -230,11 +230,11 @@ export const ExtendedToolsDashboard: React.FC = () => {
 
   // Prompt Suggester is a text tool (no credits, no image generation)
   if (activeExtendedTool === 'prompt-suggester') {
-    return <PromptSuggester onBack={() => setActiveExtendedTool(null)} />;
+    return <PromptSuggester onBack={() => setActiveExtendedTool('dashboard')} />;
   }
 
   // If a specific extended tool is active, open it inside the unified StudioWorkspace!
-  if (activeExtendedTool) {
+  if (activeExtendedTool && activeExtendedTool !== 'dashboard') {
     const imageTools = EXTENDED_TOOLS.filter((item) => item.id !== 'prompt-suggester');
     const modeCards: StudioModeCard[] = imageTools.map((item) => ({
       id: item.id,
@@ -253,6 +253,7 @@ export const ExtendedToolsDashboard: React.FC = () => {
 
     return (
       <StudioWorkspace
+        key={activeToolMeta.id}
         toolId={activeToolMeta.id}
         toolName={activeToolMeta.title}
         dashboardTitle="Công cụ Mở rộng AI"
@@ -262,53 +263,13 @@ export const ExtendedToolsDashboard: React.FC = () => {
         onModeChange={(modeId) => {
           if (modeId) setActiveExtendedTool(modeId as ExtendedToolType);
         }}
-        onBackFromWorkspace={() => setActiveExtendedTool(null)}
+        onBackFromWorkspace={() => setActiveExtendedTool('dashboard')}
         samples={activeToolMeta.samples}
         defaultPrompt={activeToolMeta.defaultPrompt}
         autoPromptsByMode={autoPromptsByMode}
-        optionGroups={[
-          {
-            key: 'intensity',
-            label: 'Cường độ xử lý AI',
-            defaultValue: 'Cân bằng (70%)',
-            options: [
-              { value: 'Nhẹ nhàng (40%)', label: 'Nhẹ nhàng (40%)' },
-              { value: 'Cân bằng (70%)', label: 'Cân bằng (70%)' },
-              { value: 'Tối đa (95%)', label: 'Tối đa (95%)' },
-            ],
-          },
-          {
-            key: 'style',
-            label: 'Định hướng thẩm mỹ',
-            defaultValue: 'Hiện đại tối giản',
-            options: [
-              { value: 'Hiện đại tối giản', label: 'Hiện đại tối giản' },
-              { value: 'Nhiệt đới sang trọng', label: 'Nhiệt đới sang trọng' },
-              { value: 'Japandi ấm áp', label: 'Japandi ấm áp' },
-            ],
-          },
-          {
-            key: 'lighting',
-            label: 'Ánh sáng',
-            defaultValue: 'Giữ ánh sáng gốc',
-            options: [
-              { value: 'Giữ ánh sáng gốc', label: 'Giữ ánh sáng gốc' },
-              { value: 'Hoàng hôn ấm', label: 'Hoàng hôn ấm áp' },
-              { value: 'Ban ngày trong trẻo', label: 'Ban ngày trong trẻo' },
-            ],
-          },
-          {
-            key: 'detail',
-            label: 'Độ chi tiết vật liệu',
-            defaultValue: 'Studio siêu nét',
-            options: [
-              { value: 'Studio siêu nét', label: 'Studio siêu nét' },
-              { value: 'Tự nhiên mềm mại', label: 'Tự nhiên mềm mại' },
-            ],
-          },
-        ]}
-        comparatorBeforeLabel="AI XỬ LÝ"
-        comparatorAfterLabel="ẢNH GỐC"
+        optionGroups={[]}
+        comparatorBeforeLabel="AI"
+        comparatorAfterLabel="GỐC"
         emptyHintText={
           activeToolMeta.id === 'text-to-image'
             ? 'Nhập mô tả ở Bước 2, chọn thông số rồi bấm BẮT ĐẦU RENDER — công cụ này không cần ảnh đầu vào.'
@@ -325,7 +286,7 @@ export const ExtendedToolsDashboard: React.FC = () => {
           },
           {
             title: 'Thiết lập thông số',
-            desc: 'Nhập yêu cầu bổ sung, chọn cường độ AI, model và độ phân giải 1K–4K.',
+            desc: 'Nhập yêu cầu bổ sung, chọn tỉ lệ khung hình, model và độ phân giải.',
           },
           {
             title: 'So sánh & tải kết quả',
@@ -340,17 +301,17 @@ export const ExtendedToolsDashboard: React.FC = () => {
 
   // Otherwise, render the Extended Tools Dashboard Grid!
   return (
-    <div className="min-h-[calc(100vh-116px)] p-4 sm:p-8 bg-[#F8F5EE] dark:bg-[#0E1726]">
+    <div className="min-h-[calc(100vh-116px)] p-4 sm:p-8 bg-[#F3F4F6] dark:bg-[#12161F]">
       <div className="max-w-[1440px] mx-auto space-y-8">
         <div className="text-center max-w-2xl mx-auto">
           <p className="text-xs font-bold uppercase tracking-[3px] text-[#8E733D] dark:text-[#DDCDA8] mb-2">
             AchiPics Studio
           </p>
           <h2 className="text-3xl sm:text-4xl font-extrabold text-[#121D30] dark:text-[#F1ECE2] tracking-tight">
-            Hệ Thống Công Cụ Kiến Trúc Chuyên Sâu
+            Kho Tiện Ích Mở Rộng
           </h2>
           <p className="text-xs sm:text-sm text-[#57657E] dark:text-[#9AA3B5] mt-2.5">
-            Khám phá thêm các công cụ AI hỗ trợ từng công đoạn thiết kế, thuyết trình và quảng bá bất động sản
+            Khám phá các công cụ AI chuyên sâu hỗ trợ mọi giai đoạn thiết kế, quy hoạch và hoàn thiện ý tưởng.
           </p>
         </div>
 

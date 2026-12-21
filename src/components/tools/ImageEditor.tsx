@@ -39,9 +39,19 @@ export const ImageEditor: React.FC = () => {
       const w = Math.max(1, Math.round(rect.width));
       const h = Math.max(1, Math.round(rect.height));
       if (node.width !== w || node.height !== h) {
+        // Giữ lại nét mask khi khung thay đổi kích thước (không xóa mất vùng đã vẽ)
+        let snapshot: HTMLCanvasElement | null = null;
+        if (hasStrokesRef.current && node.width > 1 && node.height > 1) {
+          snapshot = document.createElement('canvas');
+          snapshot.width = node.width;
+          snapshot.height = node.height;
+          snapshot.getContext('2d')?.drawImage(node, 0, 0);
+        }
         node.width = w;
         node.height = h;
-        hasStrokesRef.current = false;
+        if (snapshot) {
+          node.getContext('2d')?.drawImage(snapshot, 0, 0, w, h);
+        }
       }
     };
     fit();
@@ -56,6 +66,19 @@ export const ImageEditor: React.FC = () => {
   const buildMaskComposite = async (sourceImage: string): Promise<string | null> => {
     const canvas = canvasRef.current;
     if (!canvas || !hasStrokesRef.current) return null;
+
+    // Nếu đã tẩy hết nét vẽ thì coi như không có mask
+    const pixels = canvas.getContext('2d')?.getImageData(0, 0, canvas.width, canvas.height).data;
+    let hasPaint = false;
+    if (pixels) {
+      for (let i = 3; i < pixels.length; i += 4) {
+        if (pixels[i] > 0) {
+          hasPaint = true;
+          break;
+        }
+      }
+    }
+    if (!hasPaint) return null;
 
     const img = await loadHtmlImage(sourceImage);
     const natW = img.naturalWidth || img.width;
@@ -121,7 +144,7 @@ export const ImageEditor: React.FC = () => {
     ctx.lineJoin = 'round';
     if (activeBrushTool === 'brush') {
       ctx.globalCompositeOperation = 'source-over';
-      ctx.strokeStyle = 'rgba(217, 201, 163, 0.65)';
+      ctx.strokeStyle = 'rgba(239, 68, 68, 0.5)';
     } else {
       ctx.globalCompositeOperation = 'destination-out';
     }
@@ -375,8 +398,9 @@ export const ImageEditor: React.FC = () => {
         },
       ]}
       extraStepThreeTop={maskControls}
-      comparatorBeforeLabel="SAU INPAINT"
-      comparatorAfterLabel="ẢNH GỐC"
+      comparatorBeforeLabel="AI"
+      comparatorAfterLabel="GỐC"
+      generateLabel="Bắt đầu Chỉnh sửa"
       emptyHintText="Tải ảnh lên ở Bước 1 (hoặc bấm ? chọn ảnh mẫu) để vẽ vùng Mask trực tiếp trên khung này, sau đó bấm BẮT ĐẦU RENDER."
       guideTitle="Hướng dẫn Chỉnh Sửa & Inpaint AI"
       guideSteps={[
@@ -405,7 +429,7 @@ export const ImageEditor: React.FC = () => {
         }
       }}
       onGenerationSuccess={() => {
-        handleClearMask();
+        // Giữ mask để có thể render lại (giống Opzen) — chỉ xóa khi đổi ảnh
         setViewportMode('compare');
       }}
     />

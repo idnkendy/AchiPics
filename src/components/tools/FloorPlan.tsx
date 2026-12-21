@@ -13,8 +13,8 @@ export const FloorPlan: React.FC = () => {
   return (
     <StudioWorkspace
       toolId="floorplan"
-      toolName="Mặt Bằng 2D Sang 3D AI"
-      dashboardTitle="Chọn chế độ Mặt Bằng 3D"
+      toolName="Render Mặt Bằng"
+      dashboardTitle="Bạn muốn Render mặt bằng nào?"
       dashboardSubtitle="Chuyển đổi bản vẽ mặt bằng CAD, PDF hoặc phác thảo 2D thành phối cảnh 3D đầy đủ nội thất, vật liệu và ánh sáng"
       modes={[
         {
@@ -139,8 +139,8 @@ export const FloorPlan: React.FC = () => {
           ],
         },
       ]}
-      comparatorBeforeLabel="3D AI"
-      comparatorAfterLabel="2D GỐC"
+      comparatorBeforeLabel="AI"
+      comparatorAfterLabel="GỐC"
       emptyHintText="Tải ảnh mặt bằng 2D ở Bước 1 hoặc chọn ảnh mẫu, tùy chỉnh vật liệu rồi bấm BẮT ĐẦU RENDER để dựng phối cảnh 3D."
       guideTitle="Hướng dẫn chuyển đổi Mặt Bằng 2D → 3D"
       guideSteps={[
