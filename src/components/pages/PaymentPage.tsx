@@ -524,33 +524,19 @@ export const PaymentPage: React.FC = () => {
                           Nội dung chuyển khoản
                         </span>
                         <div
-                          className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border ${
+                          className={`flex items-center justify-center px-3 py-2.5 rounded-xl border ${
                             isLight
                               ? 'bg-[#FFFFFF] border-amber-200'
                               : 'bg-[#0E1726] border-[#C2AC84]/35'
                           }`}
                         >
                           <span
-                            className={`font-mono font-bold text-xs sm:text-sm select-all truncate ${
+                            className={`font-mono font-bold text-xs sm:text-sm select-all break-all text-center ${
                               isLight ? 'text-[#7A6232]' : 'text-[#F1ECE2]'
                             }`}
                           >
                             {serverTransferCode}
                           </span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopy(serverTransferCode, 'code')}
-                            className={`text-xs font-bold shrink-0 cursor-pointer transition-colors ${
-                              copiedField === 'code'
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : isLight
-                                ? 'text-[#7A6232] hover:text-[#0E1726]'
-                                : 'text-[#D9C9A3] hover:text-[#EDE2C8]'
-                            }`}
-                            title="Sao chép nội dung chuyển khoản"
-                          >
-                            {copiedField === 'code' ? 'Đã chép' : 'Sao chép'}
-                          </button>
                         </div>
                         <p className="text-[10px] font-semibold text-center uppercase tracking-wide text-rose-500 dark:text-rose-400 leading-snug">
                           Lưu ý: Tuyệt đối không thay đổi nội dung chuyển khoản
@@ -586,22 +572,7 @@ export const PaymentPage: React.FC = () => {
                       </div>
                     )}
 
-                    {autoVerifyEnabled ? (
-                      <button
-                        onClick={handleCheckStatusNow}
-                        disabled={isCheckingStatus || !orderId}
-                        className={`inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-wait ${
-                          isLight
-                            ? 'text-[#7A6232] hover:text-[#0E1726]'
-                            : 'text-[#D9C9A3] hover:text-[#EDE2C8]'
-                        }`}
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${isCheckingStatus ? 'animate-spin' : ''}`} />
-                        <span>
-                          {isCheckingStatus ? 'Đang kiểm tra...' : 'Kiểm tra giao dịch ngay'}
-                        </span>
-                      </button>
-                    ) : (
+                    {!autoVerifyEnabled && (
                       <button
                         onClick={handleConfirmPayment}
                         disabled={isConfirming}
