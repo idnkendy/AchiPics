@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { HomepageHeader } from '../layout/HomepageHeader';
 import { Footer } from '../layout/Footer';
-import { Mail, Send, Check, ArrowRight } from 'lucide-react';
+import { apiSubmitContact } from '../../lib/supabase';
+import { Mail, Send, Check, ArrowRight, AlertCircle } from 'lucide-react';
 
 interface ContactChannel {
   id: string;
@@ -17,13 +18,30 @@ export const ContactPage: React.FC = () => {
   const { theme } = useApp();
   const isLight = theme === 'light';
   const [submitted, setSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState('');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitted(true);
+    if (isSubmitting) return;
+    setSubmitError(null);
+    setIsSubmitting(true);
+    try {
+      await apiSubmitContact({ name, email, message });
+      setSubmitted(true);
+      setName('');
+      setEmail('');
+      setMessage('');
+    } catch (err: any) {
+      setSubmitError(
+        err?.message || 'Gửi yêu cầu chưa thành công. Vui lòng thử lại sau ít phút.'
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const channels: ContactChannel[] = [
@@ -205,6 +223,17 @@ export const ContactPage: React.FC = () => {
               <p className={`text-xs max-w-xs mx-auto leading-relaxed ${isLight ? 'text-[#57657E]' : 'text-[#9AA3B5]'}`}>
                 Cảm ơn bạn đã liên hệ. Đội ngũ kỹ thuật AchiPics sẽ phản hồi qua email trong vòng 30 phút.
               </p>
+              <button
+                type="button"
+                onClick={() => setSubmitted(false)}
+                className={`mt-2 px-4 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
+                  isLight
+                    ? 'border-[#E2D9C8] text-[#7A6232] hover:bg-[#FAF7F0]'
+                    : 'border-[#24304A] text-[#D9C9A3] hover:bg-[#0E1726]'
+                }`}
+              >
+                Gửi yêu cầu khác
+              </button>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
@@ -266,12 +295,24 @@ export const ContactPage: React.FC = () => {
                 />
               </div>
 
+              {submitError && (
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{submitError}</span>
+                </div>
+              )}
+
               <button
                 type="submit"
-                className="w-full py-3.5 rounded-xl bg-[#D9C9A3] hover:bg-[#EDE2C8] text-[#0E1726] font-bold text-xs shadow-md shadow-[#D9C9A3]/20 flex items-center justify-center gap-2 cursor-pointer transition-all hover:scale-[1.01]"
+                disabled={isSubmitting}
+                className="w-full py-3.5 rounded-xl bg-[#D9C9A3] hover:bg-[#EDE2C8] disabled:opacity-60 disabled:cursor-wait text-[#0E1726] font-bold text-xs shadow-md shadow-[#D9C9A3]/20 flex items-center justify-center gap-2 cursor-pointer transition-all hover:scale-[1.01]"
               >
-                <Send className="w-4 h-4 text-[#0E1726]" />
-                <span>Gửi Tin Nhắn Đi</span>
+                {isSubmitting ? (
+                  <span className="w-4 h-4 rounded-full border-2 border-[#0E1726] border-t-transparent animate-spin" />
+                ) : (
+                  <Send className="w-4 h-4 text-[#0E1726]" />
+                )}
+                <span>{isSubmitting ? 'Đang gửi yêu cầu...' : 'Gửi Tin Nhắn Đi'}</span>
               </button>
             </form>
           )}

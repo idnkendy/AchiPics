@@ -859,4 +859,64 @@ export const apiUpdateGenerationJob = async (
   return res.job;
 };
 
+// ─── Contact Form Submission (public.contacts) ───────────────────────────────
+
+export interface ContactSubmissionInput {
+  name: string;
+  email: string;
+  phone?: string;
+  company?: string;
+  message: string;
+}
+
+/**
+ * Lưu yêu cầu liên hệ trực tiếp vào bảng public.contacts của Supabase (RLS cho phép INSERT).
+ * Lưu ý: KHÔNG gọi .select() sau .insert() vì policy không mở quyền SELECT cho anon/user.
+ * Fallback về Express POST /api/contact nếu chưa cấu hình Supabase client.
+ */
+export const apiSubmitContact = async (input: ContactSubmissionInput) => {
+  const name = input.name.trim();
+  const email = input.email.trim();
+  const message = input.message.trim();
+
+  if (!name || !email || !message) {
+    throw new Error('Vui lòng điền đầy đủ Họ tên, Email và Nội dung tin nhắn.');
+  }
+
+  const record = {
+    id: `contact-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    name,
+    email,
+    phone: input.phone?.trim() || '',
+    company: input.company?.trim() || '',
+    message,
+    created_at: new Date().toISOString(),
+  };
+
+  let client = getSupabaseClient();
+  if (!client) {
+    await fetchBackendConfigOnce();
+    client = getSupabaseClient();
+  }
+
+  if (client) {
+    const { error } = await client.from('contacts').insert(record);
+    if (!error) {
+      return { ok: true, source: 'supabase' as const, contact: record };
+    }
+    throw new Error(error.message || 'Không thể lưu yêu cầu liên hệ vào hệ thống.');
+  }
+
+  return apiRequest<{ ok: boolean; message?: string; contact: typeof record }>('/api/contact', {
+    method: 'POST',
+    body: JSON.stringify({
+      name,
+      email,
+      phone: record.phone,
+      company: record.company,
+      message,
+    }),
+  });
+};
+
 
