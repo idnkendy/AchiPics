@@ -204,7 +204,7 @@ export const Homepage: React.FC = () => {
 
         <div className="relative z-10 max-w-[1200px] mx-auto">
           {/* Heading */}
-          <h1 className="max-w-[720px] mx-auto mb-5">
+          <h1 className="max-w-[920px] mx-auto mb-5">
             <span
               className={`block text-[13px] font-semibold uppercase tracking-[3px] mb-4 ${
                 isLight ? 'text-[#8E733D]' : 'text-[#DDCDA8]'
@@ -213,11 +213,11 @@ export const Homepage: React.FC = () => {
               AI cho kiến trúc sư
             </span>
             <span
-              className={`block font-serif-display text-[38px] sm:text-[54px] md:text-[64px] font-normal leading-[1.1] tracking-[-1px] ${
+              className={`block font-serif-display text-[32px] sm:text-[46px] md:text-[56px] font-normal leading-[1.15] tracking-[-0.5px] ${
                 isLight ? 'text-[#121D30]' : 'text-[#F1ECE2]'
               }`}
             >
-              Render ảnh kiến trúc<br />chất lượng cao trong giây
+              Tăng tốc x10 quy trình<br />thiết kế kiến trúc, nội thất với AchiPics
             </span>
           </h1>
 
@@ -961,7 +961,7 @@ export const Homepage: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* Zalo */}
             <a
-              href="https://zaloapp.com/qr/p/e9xrusoaxxo7"
+              href="https://zalo.me/0901040678"
               target="_blank"
               rel="noreferrer"
               className={`p-7 rounded-2xl border hover:-translate-y-1 transition-all flex flex-col items-center text-center group cursor-pointer ${

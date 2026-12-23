@@ -86,7 +86,7 @@ export const AppHeader: React.FC = () => {
               {user.credits.toLocaleString()}
             </span>
             <button
-              onClick={() => setActiveRoute('/payment')}
+              onClick={() => setActiveRoute('/pricing')}
               className="px-2.5 py-1 text-[11px] font-semibold bg-[#242D3E] hover:bg-[#1B2230] text-[#F8F6F1] dark:bg-[#C2AC84] dark:hover:bg-[#CEBA95] dark:text-[#141821] rounded-full transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               {t('btnTopUp')}

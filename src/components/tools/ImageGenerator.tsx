@@ -692,7 +692,7 @@ export const ImageGenerator: React.FC = () => {
                 {errorIsCredits && (
                   <button
                     type="button"
-                    onClick={() => setActiveRoute('/payment')}
+                    onClick={() => setActiveRoute('/pricing')}
                     className="px-2.5 py-1 rounded-lg bg-[#242D3E] text-[#F8F6F1] dark:bg-[#C2AC84] dark:text-[#141821] font-bold cursor-pointer"
                   >
                     Nạp xu

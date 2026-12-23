@@ -144,7 +144,7 @@ export const HomepageHeader: React.FC = () => {
                   {user.credits.toLocaleString()}
                 </span>
                 <button
-                  onClick={() => setActiveRoute('/payment')}
+                  onClick={() => setActiveRoute('/pricing')}
                   className="px-2.5 py-0.5 text-[11px] font-semibold bg-[#242D3E] hover:bg-[#1B2230] text-[#F8F6F1] dark:bg-[#C2AC84] dark:hover:bg-[#CEBA95] dark:text-[#141821] rounded-full transition-colors cursor-pointer"
                 >
                   {t('btnTopUp')}
@@ -445,7 +445,7 @@ export const HomepageHeader: React.FC = () => {
                   </div>
                   <button
                     onClick={() => {
-                      setActiveRoute('/payment');
+                      setActiveRoute('/pricing');
                       setIsMobileMenu(false);
                     }}
                     className="px-3.5 py-1.5 text-xs font-semibold bg-[#242D3E] text-[#F8F6F1] dark:bg-[#C2AC84] dark:text-[#141821] rounded-full"
